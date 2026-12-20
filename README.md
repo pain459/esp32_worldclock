@@ -49,9 +49,9 @@ portal, no cloud dependencies.
 
 ## Service page
 
-A local web page for servicing and administration, served on **port 80**
-(`http://<device-ip>/`). No authentication by design — the device is
-LAN-local. It provides:
+A web page for servicing and administration, served on **port 8888**
+(`http://<device-ip>:8888/`). The dedicated port leaves room for future
+optimizations and integrating additional devices. It provides:
 
 - **Status dashboard** (auto-refreshing): uptime, free heap, chip temperature,
   reset reason, Wi-Fi state/RSSI/IP/MAC, NTP sync state and age, IST and

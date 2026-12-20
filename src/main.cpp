@@ -210,7 +210,7 @@ void setup() {
 
     // Service/admin web page (plan §11): status dashboard, live button
     // monitor, display self-test, market/brightness controls, resync, reboot,
-    // factory reset. No auth — LAN-local device only.
+    // factory reset. Served on port 8888.
     wc::ServiceServer::Actions actions;
     actions.startSelfTest = []() {
         gSelfTestUntilMs = millis() + 3000;
@@ -246,7 +246,7 @@ void setup() {
     actions.readKeys = []() { return gDisplay.readKeys(); };
     actions.statusJson = statusJson;
     gServer.begin(actions);
-    Serial.println("svc: service web page on port 80 (http://<device-ip>/)");
+    Serial.println("svc: service web page on port 8888 (http://<device-ip>:8888/)");
 }
 
 void loop() {

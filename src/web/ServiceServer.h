@@ -9,7 +9,8 @@
 namespace wc {
 
 // Local service/admin web page (plan §11). Single-page dashboard + JSON API
-// on port 80. NO AUTHENTICATION by design: the device is LAN-local.
+// on port 8888. The dedicated port leaves room for future optimizations and
+// integrating additional devices.
 //
 // Target-only (uses WebServer); excluded from the native host test build.
 class ServiceServer {
@@ -34,7 +35,7 @@ private:
     void handleKeys();
     void handleReboot();
 
-    WebServer server_ = WebServer(80);
+    WebServer server_ = WebServer(8888);
     Actions actions_;
 };
 

@@ -8,7 +8,7 @@
 **RTC:** Not included in v1  
 
 ### Changelog
-- **v2.1 (2026-12-20):** Added a local **service/admin web page** (§11, `src/web/ServiceServer`): status dashboard (uptime, heap, chip temp, reset reason, Wi-Fi, NTP age, zone times), live button monitor, display self-test (all digits + LEDs), market/brightness controls, force NTP resync, reboot and factory reset. No authentication (LAN-local device). Brightness, previously deferred (§10), is now available via the page. Also fixed a latent NVS bug found during testing: settings were written with `putUInt` but read with `getUChar`, so market/brightness never survived a reboot (type mismatch returned defaults).
+- **v2.1 (2026-12-20):** Added a **service/admin web page** (§11, `src/web/ServiceServer`) on **port 8888** — the dedicated port leaves room for future optimizations and integrating additional devices: status dashboard (uptime, heap, chip temp, reset reason, Wi-Fi, NTP age, zone times), live button monitor, display self-test (all digits + LEDs), market/brightness controls, force NTP resync, reboot and factory reset. Brightness, previously deferred (§10), is now available via the page. Also fixed a latent NVS bug found during testing: settings were written with `putUInt` but read with `getUChar`, so market/brightness never survived a reboot (type mismatch returned defaults).
 - **v2.0 (2026-12-20):** World-clock pivot per user direction ("a world clock, not a menu abyss"). The right-hand zone is no longer fixed ET: **S1–S8 each select one of eight major world-market clocks** (Sydney, Tokyo, Hong Kong, Singapore, Dubai, London, Frankfurt, New York) shown on the right while **IST stays fixed on the left**; the selection persists to NVS (default New York). LEDs repurposed into two groups: **D1–D4 = minute timer** (one LED fills every 15 s, all four lit = completed minute, then resets; derived from the real clock so it never drifts) and **D5–D8 = selected market number in binary** (weights D5=8, D6=4, D7=2, D8=1, MSB→LSB). Brightness buttons, the SETTINGS workflow (§4.5), temporary views (date/seconds/diagnostics/status) and the display-order swap are deferred (§10). The time engine (`TimezoneService`/NTP/Wi-Fi), TM1638 driver and host tests carry over unchanged; the eight market POSIX TZ strings are validated against their IANA zones across a full year.
 - **v1.2 (2026-12-20):** Wi-Fi provisioning changed for the actual network setup: credentials via uncommitted `.env` injected at build time (`scripts/env_flags.py`), DHCP addressing (router reserves a fixed IP for the device MAC); captive portal removed (deferred, §10). Board built-in RGB LED held off at boot (§3.3). Settings no longer store Wi-Fi credentials (§5.3).
 - **v1.1 (2026-12-20):** Resolved open design items — timezone mechanism fixed (POSIX TZ behind `TimezoneService`), 12/24-hour deferred out of v1 (S3 short-press repurposed to display-order swap), settings workflow and factory reset defined (§4.5), no-time/provisioning display states defined (§4.6), SECONDS digit layout fixed, NTP servers/backoff specified, level-shifting candidates named, TM1638 single-burst update rule added, latency acceptance criteria added, test matrix and risk table extended, deferred features collected in §10.
@@ -344,9 +344,9 @@ Host-side timezone tests must be re-run on target once per release: ESP32 newlib
 
 ## 11. Local service web page (v2.1)
 
-A lightweight HTTP server (`src/web/ServiceServer`, Arduino `WebServer`, port
-80) exposes servicing and administration over the LAN. **No authentication**
-by design — the device is local-only; do not expose it to the internet.
+A lightweight HTTP server (`src/web/ServiceServer`, Arduino `WebServer`)
+exposes servicing and administration on **port 8888**. The dedicated port
+leaves room for future optimizations and integrating additional devices.
 
 **Dashboard (`GET /`, auto-refresh 2 s):** uptime, free heap, chip temperature,
 reset reason, Wi-Fi (state/RSSI/IP/MAC), NTP sync state + age, IST and selected

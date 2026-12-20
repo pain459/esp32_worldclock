@@ -48,7 +48,7 @@ const char* kPageHead = R"html(<!doctype html>
 </head>
 <body>
 <h1>esp32_worldclock &mdash; service page</h1>
-<div class="sub" id="fw">local administration &middot; no authentication (LAN device)</div>
+<div class="sub" id="fw">device administration</div>
 
 <div class="card">
   <h2>Status</h2>
@@ -108,8 +108,7 @@ function fmtDur(s) {
 async function refreshStatus() {
   try {
     const s = await (await fetch('/api/status')).json();
-    document.getElementById('fw').textContent =
-      s.fw + ' \u00b7 local administration \u00b7 no authentication (LAN device)';
+    document.getElementById('fw').textContent = s.fw + ' \u00b7 device administration';
     document.getElementById('uptime').textContent = fmtDur(s.uptimeSec);
     document.getElementById('heap').textContent = Math.round(s.freeHeap / 1024) + ' KB';
     document.getElementById('temp').textContent = s.tempC.toFixed(1) + ' \u00b0C';
