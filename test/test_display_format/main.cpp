@@ -79,6 +79,55 @@ void test_render_no_time(void) {
     }
 }
 
+void test_render_timer(void) {
+    std::uint8_t frame[16];
+    // 01:23:45.67 -> HH MM SS CC across the eight digits
+    const std::uint64_t ms = 1ull * 3600000 + 23ull * 60000 + 45ull * 1000 + 670;
+    DisplayRenderer::renderTimer(ms, frame);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('0'), frame[0] & 0x7f);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('1'), frame[2] & 0x7f);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('2'), frame[4] & 0x7f);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('3'), frame[6] & 0x7f);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('4'), frame[8] & 0x7f);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('5'), frame[10] & 0x7f);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('6'), frame[12] & 0x7f);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('7'), frame[14] & 0x7f);
+    // Dots separate the four groups; first digit has none
+    TEST_ASSERT_EQUAL_UINT8(0, frame[0] & 0x80);
+    TEST_ASSERT_EQUAL_UINT8(0x80, frame[2] & 0x80);
+    TEST_ASSERT_EQUAL_UINT8(0x80, frame[6] & 0x80);
+    TEST_ASSERT_EQUAL_UINT8(0x80, frame[10] & 0x80);
+    TEST_ASSERT_EQUAL_UINT8(0, frame[12] & 0x80);
+    // LED bytes cleared
+    for (int i = 1; i < 16; i += 2) {
+        TEST_ASSERT_EQUAL_UINT8(0, frame[i]);
+    }
+    // Zero state
+    DisplayRenderer::renderTimer(0, frame);
+    for (int i = 0; i < 8; ++i) {
+        TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('0'), frame[2 * i] & 0x7f);
+    }
+}
+
+void test_render_date(void) {
+    std::uint8_t frame[16];
+    DisplayRenderer::renderDate(2026, 12, 20, frame);  // 2026.12.20
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('2'), frame[0] & 0x7f);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('0'), frame[2] & 0x7f);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('2'), frame[4] & 0x7f);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('6'), frame[6] & 0x7f);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('1'), frame[8] & 0x7f);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('2'), frame[10] & 0x7f);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('2'), frame[12] & 0x7f);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('0'), frame[14] & 0x7f);
+    TEST_ASSERT_EQUAL_UINT8(0x80, frame[6] & 0x80);   // YYYY.MM
+    TEST_ASSERT_EQUAL_UINT8(0x80, frame[10] & 0x80);  // .DD
+    TEST_ASSERT_EQUAL_UINT8(0, frame[0] & 0x80);
+    for (int i = 1; i < 16; i += 2) {
+        TEST_ASSERT_EQUAL_UINT8(0, frame[i]);
+    }
+}
+
 void setUp(void) {}
 void tearDown(void) {}
 
@@ -88,5 +137,7 @@ int main(void) {
     RUN_TEST(test_hhmm_leading_zeros);
     RUN_TEST(test_render_dual_layout);
     RUN_TEST(test_render_no_time);
+    RUN_TEST(test_render_timer);
+    RUN_TEST(test_render_date);
     return UNITY_END();
 }

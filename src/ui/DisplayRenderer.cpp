@@ -66,4 +66,48 @@ void DisplayRenderer::applyLedBitmap(std::uint8_t ledBitmap, std::uint8_t frame[
     }
 }
 
+namespace {
+// Write a 0-99 value as two digits (leading zero) at grid indices idx, idx+2.
+void pairAt(int value, int idx, std::uint8_t frame[16]) {
+    if (value < 0) {
+        value = 0;
+    }
+    if (value > 99) {
+        value = 99;
+    }
+    frame[idx] = DisplayRenderer::digitSegment(static_cast<char>('0' + value / 10));
+    frame[idx + 2] = DisplayRenderer::digitSegment(static_cast<char>('0' + value % 10));
+}
+}  // namespace
+
+void DisplayRenderer::renderTimer(std::uint64_t ms, std::uint8_t frame[16]) {
+    const std::uint64_t totalSec = ms / 1000;
+    const std::uint64_t centis = (ms / 10) % 100;
+    pairAt(static_cast<int>(totalSec / 3600), 0, frame);        // HH
+    pairAt(static_cast<int>((totalSec / 60) % 60), 4, frame);   // MM
+    pairAt(static_cast<int>(totalSec % 60), 8, frame);          // SS
+    pairAt(static_cast<int>(centis), 12, frame);                // CC
+    frame[2] |= kDotBit;   // HH.MM
+    frame[6] |= kDotBit;   // .SS
+    frame[10] |= kDotBit;  // .CC
+    for (int i = 1; i < 16; i += 2) {
+        frame[i] = 0x00;  // LED bytes; the timer LED policy owns them
+    }
+}
+
+void DisplayRenderer::renderDate(int year, int month, int day,
+                                 std::uint8_t frame[16]) {
+    frame[0] = digitSegment(static_cast<char>('0' + (year / 1000) % 10));
+    frame[2] = digitSegment(static_cast<char>('0' + (year / 100) % 10));
+    frame[4] = digitSegment(static_cast<char>('0' + (year / 10) % 10));
+    frame[6] = digitSegment(static_cast<char>('0' + year % 10));
+    pairAt(month, 8, frame);
+    pairAt(day, 12, frame);
+    frame[6] |= kDotBit;   // YYYY.MM
+    frame[10] |= kDotBit;  // .DD
+    for (int i = 1; i < 16; i += 2) {
+        frame[i] = 0x00;
+    }
+}
+
 }  // namespace wc

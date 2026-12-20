@@ -35,6 +35,13 @@ public:
     // No-time state (plan §4.6, AC 12): all eight digits show '-'.
     static void renderNoTime(std::uint8_t frame[16]);
 
+    // Module-2 timer display: HH.MM.SS.CC (centiseconds 00-99) on all eight
+    // digits, with dots separating the four groups. Hours clamp at 99.
+    static void renderTimer(std::uint64_t ms, std::uint8_t frame[16]);
+
+    // Module-2 idle display: YYYY.MM.DD on all eight digits.
+    static void renderDate(int year, int month, int day, std::uint8_t frame[16]);
+
     // Apply an 8-LED bitmap (bit i = LED D(i+1)) to the frame's odd (LED)
     // bytes. D1..D8 map to grid indices 1,3,...,15 (bit0 of each byte).
     static void applyLedBitmap(std::uint8_t ledBitmap, std::uint8_t frame[16]);

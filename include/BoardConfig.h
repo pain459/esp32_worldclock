@@ -17,6 +17,13 @@ constexpr int PIN_TM1638_STB = 4;
 constexpr int PIN_TM1638_CLK = 5;
 constexpr int PIN_TM1638_DIO = 6;
 
+// TM1638 module 2 (timers/date display). CLK/DIO share module 1's bus;
+// each module responds only when its own STB is low, and the firmware
+// serializes all bus access, so there is no contention.
+constexpr int PIN_TM1638_2_STB = 15;
+constexpr int PIN_TM1638_2_CLK = 16;
+constexpr int PIN_TM1638_2_DIO = 17;
+
 // Serial console
 constexpr uint32_t SERIAL_BAUD = 115200;
 

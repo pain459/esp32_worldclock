@@ -3,7 +3,7 @@
 World-clock desk clock on an **ESP32-S3-N16R8** with a **TM1638** 8-digit /
 8-key / 8-LED module. IST is fixed on the left; the right-hand digits show one
 of eight major world-market clocks, selected with buttons S1–S8. The
-engineering plan lives in `dual_timezone_clock_plan.md` (v2.2).
+engineering plan lives in `dual_timezone_clock_plan.md` (v2.3).
 
 ## Display & controls
 
@@ -33,6 +33,23 @@ engineering plan lives in `dual_timezone_clock_plan.md` (v2.2).
   clock's seconds, so it never drifts.
 - **LEDs D5–D8 (above market):** selected market number in binary, weights
   D5=8, D6=4, D7=2, D8=1 (e.g. New York = 8 → only D5 lit; London = 6 → D6+D7).
+
+## Module 2 — timers & date
+
+A second TM1638 module (STB=15, CLK=16, DIO=17; shares module 1's CLK/DIO bus)
+adds timers and a date display:
+
+- **Idle:** IST date as `YYYY.MM.DD`.
+- **Stopwatch (S1):** `HH.MM.SS.CC` (centiseconds), S5 pause/resume.
+- **Countdown (S2):** presets 1/5/10/15/25/30/45/60 min (S4 cycles), S5 start;
+  the 8 LEDs fill as a progress bar, then blink ~5 s at completion and return
+  to the date.
+- **Pomodoro (S3):** presets 25/5, 50/10, 90/20 (S4 cycles); work progress
+  fills D1–D4, break progress fills D5–D8; phases alternate automatically.
+- **S6** resets/cancels back to the date. S7/S8 reserved.
+
+The timer engines are pure, drift-free state machines (host-tested), and both
+modules share the NVS brightness level.
 
 ## Wi-Fi & time
 
@@ -70,14 +87,16 @@ JSON API: `GET /api/status`, `GET /api/keys`; `POST /api/selftest`,
 
 ## Hardware
 
-| TM1638 pin | ESP32-S3 GPIO |
-|---|---|
-| STB | 4 |
-| CLK | 5 |
-| DIO | 6 |
+| TM1638 pin | Module 1 (world clock) | Module 2 (timers/date) |
+|---|---|---|
+| STB | 4 | 15 |
+| CLK | 5 | 16 (shared bus) |
+| DIO | 6 | 17 (shared bus) |
 
-Powered from a dedicated regulated 5 V input. The board's built-in LED (GPIO
-48) is held off.
+Module 2 shares module 1's CLK/DIO lines; each module responds only when its
+own STB is low, and the firmware serializes bus access, so there is no
+contention. Powered from a dedicated regulated 5 V input. The board's
+built-in LED (GPIO 48) is held off.
 
 ## Build & flash
 
@@ -95,9 +114,10 @@ Host-side unit tests run without hardware (pure `time/` and `ui/` modules):
 pio test -e native
 ```
 
-Six suites / 27 cases: timezone conversion + DST, UTC clock, world-market
-POSIX-vs-IANA sweep, display formatting, button debounce state machine, and
-LED policy (minute timer blink + market binary).
+Eight suites / 41 cases: timezone conversion + DST, UTC clock, world-market
+POSIX-vs-IANA sweep, display formatting (incl. timer/date layouts), button
+debounce state machine, LED policy (minute timer blink + market binary),
+timer state machines (stopwatch/countdown/pomodoro) and timer LED policies.
 
 ## Project layout
 
@@ -109,6 +129,7 @@ src/
   hardware/           Tm1638Adapter (bit-bang driver: frame write, key read)
   network/            WifiManager, NtpSync
   storage/            SettingsStore (NVS: market, brightness)
+  timer/              Stopwatch, Countdown, PomodoroEngine, TimerLedPolicy
   web/                ServiceServer (service web page, port 8888)
 include/              BoardConfig, AppConfig, RetryPolicy
 scripts/env_flags.py  .env -> .pio/env_config.h (Wi-Fi creds at build time)
@@ -117,8 +138,9 @@ test/                 host-side Unity test suites
 
 ## Status
 
-Plan v2.2: world-clock mode implemented and hardware-verified — display,
+Plan v2.3: world-clock mode implemented and hardware-verified — display,
 button market selection with persistence, blinking minute timer, binary
-market LEDs, and the service web page (port 8888) with dashboard, button
-monitor, self-test and controls. Remaining plan items (watchdog, 72-hour
-soak, enclosure) are post-v1.
+market LEDs, `HH.MM` separator dots, module 2 (timers + date), and the
+service web page (port 8888) with dashboard, button monitor, self-test and
+controls. Remaining plan items (watchdog, 72-hour soak, enclosure) are
+post-v1.

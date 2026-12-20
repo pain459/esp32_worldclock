@@ -1,6 +1,6 @@
 # World Clock — Engineering Implementation Plan
 
-**Version:** 2.2  
+**Version:** 2.3  
 **Status:** Core implemented and hardware-verified (world clock, LEDs, buttons, Wi-Fi/NTP); service web page added in v2.1. Remaining: watchdog, 72-hour soak, enclosure (post-v1).  
 **Hardware:** ESP32-S3-N16R8 + TM1638 eight-digit, eight-key, eight-LED board  
 **Display:** IST (`Asia/Kolkata`) fixed on the left + one selected world-market clock on the right (default New York `America/New_York`), switched by S1–S8  
@@ -8,6 +8,7 @@
 **RTC:** Not included in v1  
 
 ### Changelog
+- **v2.3 (2026-12-20):** Added **module 2** (§12): a second TM1638 on the shared CLK/DIO bus with its own STB (GPIO 15/16/17). Idle display is the IST date (`YYYY.MM.DD`); S1–S6 drive a stopwatch and countdown timer (`HH.MM.SS.CC`, centiseconds) and a Pomodoro engine with presets (25/5, 50/10, 90/20). New pure state machines (`Stopwatch`, `Countdown`, `PomodoroEngine`, `TimerLedPolicy`) are host-tested; `DisplayRenderer` gained `renderTimer`/`renderDate`. All hardware-verified.
 - **v2.2 (2026-12-20):** Decimal points now serve as the hours/minutes separator: each four-digit group renders `HH.MM` (the dot is bit7 of the second digit's segment byte on each side). The display self-test lights all segments including the dots. `test_display_format` updated accordingly.
 - **v2.1 (2026-12-20):** Added a **service/admin web page** (§11, `src/web/ServiceServer`) on **port 8888** — the dedicated port leaves room for future optimizations and integrating additional devices: status dashboard (uptime, heap, chip temp, reset reason, Wi-Fi, NTP age, zone times), live button monitor, display self-test (all digits + LEDs), market/brightness controls, force NTP resync, reboot and factory reset. Brightness, previously deferred (§10), is now available via the page. Also fixed a latent NVS bug found during testing: settings were written with `putUInt` but read with `getUChar`, so market/brightness never survived a reboot (type mismatch returned defaults).
 - **v2.0 (2026-12-20):** World-clock pivot per user direction ("a world clock, not a menu abyss"). The right-hand zone is no longer fixed ET: **S1–S8 each select one of eight major world-market clocks** (Sydney, Tokyo, Hong Kong, Singapore, Dubai, London, Frankfurt, New York) shown on the right while **IST stays fixed on the left**; the selection persists to NVS (default New York). LEDs repurposed into two groups: **D1–D4 = minute timer** (one LED fills every 15 s, all four lit = completed minute, then resets; derived from the real clock so it never drifts) and **D5–D8 = selected market number in binary** (weights D5=8, D6=4, D7=2, D8=1, MSB→LSB). Brightness buttons, the SETTINGS workflow (§4.5), temporary views (date/seconds/diagnostics/status) and the display-order swap are deferred (§10). The time engine (`TimezoneService`/NTP/Wi-Fi), TM1638 driver and host tests carry over unchanged; the eight market POSIX TZ strings are validated against their IANA zones across a full year.
@@ -388,3 +389,42 @@ path as the physical buttons, so the two input methods stay consistent.
 `getUChar`; the type mismatch made `getUChar` return defaults, so market and
 brightness silently failed to survive a reboot. Reads now use `getUInt` to
 match the writes (`SettingsStore::load`).
+
+## 12. Module 2 — timers and date display (v2.3)
+
+A second TM1638 module joins the same ESP32. It shares module 1's CLK/DIO
+bus and gets its own STB line, so the two modules never contend (the firmware
+serializes all bus access). Pins: **STB=GPIO15, CLK=GPIO16, DIO=GPIO17**
+(module 1 keeps GPIO 4/5/6). Both modules share the NVS brightness level.
+
+**Modes.** Module 2 idles on the IST **date** (`YYYY.MM.DD`, dots as
+separators; dashes until the first NTP sync). Six of its eight keys drive the
+timers; S7/S8 are reserved.
+
+| Key | Action |
+|---|---|
+| S1 | Stopwatch — fresh start, `HH.MM.SS.CC` |
+| S2 | Countdown — arm the current preset |
+| S3 | Pomodoro — arm (idle shows the work preset) |
+| S4 | Cycle preset (only while not running) |
+| S5 | Start / pause-resume |
+| S6 | Reset / cancel → back to date |
+
+**Presets.** Countdown: 1, 5, 10, 15, 25, 30, 45, 60 minutes. Pomodoro:
+25/5, 50/10, 90/20 (work/break minutes); phases alternate automatically and
+carry leftover time across boundaries so a long stall never desyncs the cycle.
+
+**Time format.** `HH.MM.SS.CC` where CC is centiseconds (00–99); hours clamp
+at 99. Timing is drift-free: stopwatch/countdown/pomodoro are pure state
+machines over an injected `millis()` base (wrap-safe), host-tested in
+`test_timer_core`.
+
+**Module-2 LEDs.** Stopwatch → minute progress on D1–D4 (same 15 s blink style
+as module 1). Countdown → an 8-LED progress bar (D1–D8 fill as time elapses);
+on completion all eight blink at 1 Hz for ~5 s, then it returns to the date.
+Pomodoro → work progress fills D1–D4, break progress fills D5–D8
+(`TimerLedPolicy`, host-tested in `test_timer_led_policy`).
+
+**Refresh.** Module 2 repaints at ~50 ms while a timer mode is active (the
+centisecond digits need it) and at the normal 200 ms otherwise; frame dedup
+keeps the bus quiet. Module 1 (world clock) is unaffected.
