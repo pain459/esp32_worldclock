@@ -1,0 +1,30 @@
+#pragma once
+
+#include <cstdint>
+
+// Application defaults — dual_timezone_clock_plan.md §4, §5.
+
+namespace app {
+
+// Timezones (plan §5.1): POSIX TZ strings behind TimezoneService.
+constexpr const char* TZ_IST = "IST-5:30";                 // Asia/Kolkata
+constexpr const char* TZ_ET = "EST5EDT,M3.2.0,M11.1.0";    // America/New_York
+
+// UI timing (plan §4.3, §5.2)
+constexpr uint32_t BUTTON_SCAN_MS = 20;
+constexpr uint32_t DEBOUNCE_MS = 40;          // 30-50 ms band
+constexpr uint32_t LONG_PRESS_MS = 800;
+constexpr uint32_t DISPLAY_REFRESH_MS = 200;  // 100-250 ms band
+constexpr uint32_t TEMP_VIEW_TIMEOUT_MS = 5000;
+constexpr uint32_t SETTINGS_TIMEOUT_MS = 30000;
+
+// Time policy (plan §5.1, §4.4)
+constexpr uint32_t NTP_RESYNC_INTERVAL_S = 6 * 3600;   // 6 h target
+constexpr uint32_t SYNC_STALE_AGE_S = 24 * 3600;       // D8 blink threshold
+constexpr uint8_t WORK_HOUR_START = 9;                 // local, inclusive
+constexpr uint8_t WORK_HOUR_END = 18;                  // local, exclusive
+
+// Display defaults (plan §4.1)
+constexpr uint8_t DEFAULT_BRIGHTNESS = 4;  // of 8 TM1638 levels
+
+}  // namespace app
