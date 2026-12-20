@@ -1,0 +1,91 @@
+// Host-side tests for the display renderer (CLK-003, CLK-301/302 support).
+// Run: pio test -e native
+#include <unity.h>
+
+#include <cstdint>
+
+#include "ui/DisplayRenderer.h"
+
+using wc::DisplayRenderer;
+using wc::ZoneTime;
+
+static ZoneTime zoneAt(int hour, int minute) {
+    ZoneTime z{};
+    z.hour = hour;
+    z.minute = minute;
+    return z;
+}
+
+void test_digit_font(void) {
+    TEST_ASSERT_EQUAL_UINT8(0x3f, DisplayRenderer::digitSegment('0'));
+    TEST_ASSERT_EQUAL_UINT8(0x06, DisplayRenderer::digitSegment('1'));
+    TEST_ASSERT_EQUAL_UINT8(0x6f, DisplayRenderer::digitSegment('9'));
+    TEST_ASSERT_EQUAL_UINT8(0x40, DisplayRenderer::digitSegment('-'));
+    TEST_ASSERT_EQUAL_UINT8(0x00, DisplayRenderer::digitSegment(' '));
+    TEST_ASSERT_EQUAL_UINT8(0x00, DisplayRenderer::digitSegment('?'));
+}
+
+void test_hhmm_leading_zeros(void) {
+    std::uint8_t seg[4];
+    DisplayRenderer::hhmmToSegments(5, 30, seg);  // 05:30
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('0'), seg[0]);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('5'), seg[1]);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('3'), seg[2]);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('0'), seg[3]);
+    // Midnight
+    DisplayRenderer::hhmmToSegments(0, 0, seg);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('0'), seg[0]);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('0'), seg[1]);
+    // 23:59
+    DisplayRenderer::hhmmToSegments(23, 59, seg);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('2'), seg[0]);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('3'), seg[1]);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('5'), seg[2]);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('9'), seg[3]);
+}
+
+void test_render_dual_layout(void) {
+    std::uint8_t frame[16];
+    DisplayRenderer::renderDual(zoneAt(5, 30), zoneAt(23, 5), frame);  // IST 0530, ET 2305
+    // IST on digits 0-3 (even indices 0,2,4,6)
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('0'), frame[0]);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('5'), frame[2]);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('3'), frame[4]);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('0'), frame[6]);
+    // ET on digits 4-7 (even indices 8,10,12,14)
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('2'), frame[8]);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('3'), frame[10]);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('0'), frame[12]);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('5'), frame[14]);
+    // No decimal points in v1 dual mode (separator policy: CLK-302)
+    for (int i = 0; i < 8; ++i) {
+        TEST_ASSERT_EQUAL_UINT8(0, frame[2 * i] & 0x80);
+    }
+    // LED bytes cleared by the renderer
+    for (int i = 1; i < 16; i += 2) {
+        TEST_ASSERT_EQUAL_UINT8(0, frame[i]);
+    }
+}
+
+void test_render_no_time(void) {
+    std::uint8_t frame[16];
+    DisplayRenderer::renderNoTime(frame);
+    for (int i = 0; i < 8; ++i) {
+        TEST_ASSERT_EQUAL_UINT8(0x40, frame[2 * i]);  // all dashes
+    }
+    for (int i = 1; i < 16; i += 2) {
+        TEST_ASSERT_EQUAL_UINT8(0, frame[i]);
+    }
+}
+
+void setUp(void) {}
+void tearDown(void) {}
+
+int main(void) {
+    UNITY_BEGIN();
+    RUN_TEST(test_digit_font);
+    RUN_TEST(test_hhmm_leading_zeros);
+    RUN_TEST(test_render_dual_layout);
+    RUN_TEST(test_render_no_time);
+    return UNITY_END();
+}

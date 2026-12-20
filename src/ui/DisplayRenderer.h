@@ -1,0 +1,35 @@
+#pragma once
+
+#include <cstdint>
+
+#include "time/TimezoneService.h"
+
+namespace wc {
+
+// Pure display logic for the TM1638 8-digit module (plan §4, §5).
+//
+// Frame layout = the chip's 16-byte display RAM, in address order:
+//   even indices 0,2,...,14 -> digit segment bytes, index 0 = leftmost digit
+//   odd  indices 1,3,...,15 -> LED bytes (bit0 = LED state)
+// Segment bit order: bit0=a bit1=b bit2=c bit3=d bit4=e bit5=f bit6=g bit7=dp.
+//
+// No hardware dependency: host-testable (test_display_format).
+
+class DisplayRenderer {
+public:
+    // Segment encoding for '0'-'9', '-' (middle bar) and anything else (blank).
+    static std::uint8_t digitSegment(char d);
+
+    // 24-hour HH MM (with leading zeros) into 4 segment bytes.
+    static void hhmmToSegments(int hour, int minute, std::uint8_t out[4]);
+
+    // DUAL mode: IST HHMM on digits 0-3, ET HHMM on digits 4-7.
+    // LEDs are cleared here; LedPolicy composes them before the frame is sent.
+    static void renderDual(const ZoneTime& ist, const ZoneTime& et,
+                           std::uint8_t frame[16]);
+
+    // No-time state (plan §4.6, AC 12): all eight digits show '-'.
+    static void renderNoTime(std::uint8_t frame[16]);
+};
+
+}  // namespace wc
