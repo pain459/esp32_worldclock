@@ -61,6 +61,7 @@ static std::uint8_t gFrame2[16];
 static bool gFrame2Valid = false;
 static uint32_t gCdDoneMs = 0;  // countdown finish blink window start (0 = inactive)
 static uint32_t gLastM2RenderMs = 0;
+static uint32_t gSelfTest2UntilMs = 0;  // module-2 display self-test window
 
 static void sendFrame2(std::uint8_t next[16]) {
     // NOTE: sizeof(gFrame2), not sizeof(next) — array parameters decay to
@@ -73,13 +74,14 @@ static void sendFrame2(std::uint8_t next[16]) {
 }
 
 // Brightness is a shared setting: persist it and apply to BOTH modules.
-// Used by module-2 S7/S8 and the service-page slider.
+// Used by module-2 S7/S8 and the service-page slider. The panel renders only
+// 4 distinguishable levels, so the range is 0..app::MAX_BRIGHTNESS (3).
 static void applyBrightness(int level) {
     if (level < 0) {
         level = 0;
     }
-    if (level > 7) {
-        level = 7;
+    if (level > app::MAX_BRIGHTNESS) {
+        level = app::MAX_BRIGHTNESS;
     }
     const std::uint8_t lvl = static_cast<std::uint8_t>(level);
     gSettings.saveBrightness(lvl);
@@ -87,9 +89,75 @@ static void applyBrightness(int level) {
     gDisplay2.setBrightness(lvl);
 }
 
+// --- Module-2 operations, shared by physical keys S1-S6 and the web UI ---
+
+static void m2Stopwatch(uint32_t ms) {  // S1: fresh start
+    gM2Mode = M2Mode::kStopwatch;
+    gCdDoneMs = 0;
+    gStopwatch.start(ms);
+}
+
+// Arm the countdown; presetIndex < 0 keeps the current preset.
+static void m2CountdownArm(int presetIndex) {
+    if (presetIndex >= 0) {
+        if (presetIndex > 7) {
+            presetIndex = 7;
+        }
+        gCdPreset = static_cast<std::uint8_t>(presetIndex);
+    }
+    gM2Mode = M2Mode::kCountdown;
+    gCdDoneMs = 0;
+    gCountdown.arm(static_cast<std::uint64_t>(kCountdownPresetsMin[gCdPreset]) * 60000);
+}
+
+// Arm the pomodoro; presetIndex < 0 keeps the current preset.
+static void m2PomodoroArm(int presetIndex) {
+    if (presetIndex >= 0) {
+        if (presetIndex >= wc::PomodoroEngine::kPresetCount) {
+            presetIndex = wc::PomodoroEngine::kPresetCount - 1;
+        }
+        gPomPreset = static_cast<std::uint8_t>(presetIndex);
+    }
+    gM2Mode = M2Mode::kPomodoro;
+    gCdDoneMs = 0;
+    gPomodoro.stop();
+    gPomodoro.selectPreset(gPomPreset);
+}
+
+static void m2CyclePreset() {  // S4: next preset (only while not running)
+    if (gM2Mode == M2Mode::kCountdown && !gCountdown.running()) {
+        m2CountdownArm((gCdPreset + 1) % 8);
+    } else if (gM2Mode == M2Mode::kPomodoro &&
+               gPomodoro.phase() == wc::PomodoroEngine::Phase::kIdle) {
+        m2PomodoroArm((gPomPreset + 1) % wc::PomodoroEngine::kPresetCount);
+    }
+}
+
+static void m2Toggle(uint32_t ms) {  // S5: start / pause-resume
+    if (gM2Mode == M2Mode::kStopwatch) {
+        gStopwatch.toggle(ms);
+    } else if (gM2Mode == M2Mode::kCountdown) {
+        gCountdown.toggle(ms);
+    } else if (gM2Mode == M2Mode::kPomodoro) {
+        if (gPomodoro.phase() == wc::PomodoroEngine::Phase::kIdle) {
+            gPomodoro.start(ms);
+        } else {
+            gPomodoro.togglePause(ms);
+        }
+    }
+}
+
+static void m2Cancel() {  // S6: reset/cancel -> back to date
+    gM2Mode = M2Mode::kDate;
+    gCdDoneMs = 0;
+    gStopwatch.reset();
+    gCountdown.reset();
+    gPomodoro.stop();
+}
+
 // Module-2 key events (debounced, one short press each):
-//   S1 stopwatch (fresh start) | S2 countdown (arm preset) | S3 pomodoro (arm)
-//   S4 cycle preset | S5 start/pause-resume | S6 reset/cancel -> date
+//   S1 stopwatch | S2 countdown | S3 pomodoro | S4 cycle preset
+//   S5 start/pause-resume | S6 reset/cancel -> date
 //   S7 brightness down | S8 brightness up (both modules)
 static void handleM2Keys(std::uint8_t events, uint32_t ms) {
     if (!events) {
@@ -100,59 +168,14 @@ static void handleM2Keys(std::uint8_t events, uint32_t ms) {
             continue;
         }
         switch (i) {
-            case 0:  // S1: stopwatch, fresh start
-                gM2Mode = M2Mode::kStopwatch;
-                gCdDoneMs = 0;
-                gStopwatch.start(ms);
-                break;
-            case 1:  // S2: countdown, arm current preset
-                gM2Mode = M2Mode::kCountdown;
-                gCdDoneMs = 0;
-                gCountdown.arm(static_cast<std::uint64_t>(kCountdownPresetsMin[gCdPreset]) * 60000);
-                break;
-            case 2:  // S3: pomodoro, arm (idle phase shows the work preset)
-                gM2Mode = M2Mode::kPomodoro;
-                gCdDoneMs = 0;
-                gPomodoro.stop();
-                gPomodoro.selectPreset(gPomPreset);
-                break;
-            case 3:  // S4: cycle preset (only while not running)
-                if (gM2Mode == M2Mode::kCountdown && !gCountdown.running()) {
-                    gCdPreset = static_cast<std::uint8_t>((gCdPreset + 1) % 8);
-                    gCountdown.arm(static_cast<std::uint64_t>(kCountdownPresetsMin[gCdPreset]) * 60000);
-                } else if (gM2Mode == M2Mode::kPomodoro &&
-                           gPomodoro.phase() == wc::PomodoroEngine::Phase::kIdle) {
-                    gPomPreset = static_cast<std::uint8_t>(
-                        (gPomPreset + 1) % wc::PomodoroEngine::kPresetCount);
-                    gPomodoro.selectPreset(gPomPreset);
-                }
-                break;
-            case 4:  // S5: start / pause-resume
-                if (gM2Mode == M2Mode::kStopwatch) {
-                    gStopwatch.toggle(ms);
-                } else if (gM2Mode == M2Mode::kCountdown) {
-                    gCountdown.toggle(ms);
-                } else if (gM2Mode == M2Mode::kPomodoro) {
-                    if (gPomodoro.phase() == wc::PomodoroEngine::Phase::kIdle) {
-                        gPomodoro.start(ms);
-                    } else {
-                        gPomodoro.togglePause(ms);
-                    }
-                }
-                break;
-            case 5:  // S6: reset/cancel -> back to date
-                gM2Mode = M2Mode::kDate;
-                gCdDoneMs = 0;
-                gStopwatch.reset();
-                gCountdown.reset();
-                gPomodoro.stop();
-                break;
-            case 6:  // S7: brightness down (both modules)
-                applyBrightness(static_cast<int>(gSettings.settings().brightness) - 1);
-                break;
-            case 7:  // S8: brightness up (both modules)
-                applyBrightness(static_cast<int>(gSettings.settings().brightness) + 1);
-                break;
+            case 0: m2Stopwatch(ms); break;
+            case 1: m2CountdownArm(-1); break;
+            case 2: m2PomodoroArm(-1); break;
+            case 3: m2CyclePreset(); break;
+            case 4: m2Toggle(ms); break;
+            case 5: m2Cancel(); break;
+            case 6: applyBrightness(static_cast<int>(gSettings.settings().brightness) - 1); break;
+            case 7: applyBrightness(static_cast<int>(gSettings.settings().brightness) + 1); break;
         }
     }
 }
@@ -160,6 +183,16 @@ static void handleM2Keys(std::uint8_t events, uint32_t ms) {
 static void updateModule2(uint32_t ms) {
     std::uint8_t frame[16];
     std::uint8_t leds = 0;
+    if (static_cast<int32_t>(ms - gSelfTest2UntilMs) < 0) {
+        // Service self-test for module 2: all segments + decimal points and
+        // all 8 LEDs for ~3 s. Overrides the normal frame while active.
+        for (int i = 0; i < 8; ++i) {
+            frame[2 * i] = 0xff;      // all segments + decimal point lit
+            frame[2 * i + 1] = 0x01;  // LED byte bit0 = lit
+        }
+        sendFrame2(frame);
+        return;
+    }
     switch (gM2Mode) {
         case M2Mode::kDate: {
             if (gClock.state(wc::UtcClock::nowUtc()) == wc::SyncState::kNeverSynced) {
@@ -343,7 +376,36 @@ static String statusJson() {
     j += wc::kMarkets[gMarket].name;
     j += F("\"},\"brightness\":");
     j += String(gSettings.settings().brightness);
-    j += F(",\"fw\":\"world-clock 2.3 (built ");
+    j += F(",\"m2\":{\"mode\":\"");
+    j += (gM2Mode == M2Mode::kStopwatch)
+              ? "stopwatch"
+              : ((gM2Mode == M2Mode::kCountdown) ? "countdown"
+                                                 : ((gM2Mode == M2Mode::kPomodoro)
+                                                        ? "pomodoro"
+                                                        : "date"));
+    j += F("\",\"running\":");
+    const bool m2Running = (gM2Mode == M2Mode::kStopwatch && gStopwatch.running())
+                               || (gM2Mode == M2Mode::kCountdown && gCountdown.running())
+                               || (gM2Mode == M2Mode::kPomodoro && gPomodoro.running());
+    j += m2Running ? "true" : "false";
+    j += F(",\"countdownPreset\":");
+    j += String(kCountdownPresetsMin[gCdPreset]);
+    j += F(",\"pomodoroPreset\":");
+    j += String(static_cast<int>(gPomPreset) + 1);  // 1-based: 25/5, 50/10, 90/20
+    j += F(",\"phase\":\"");
+    switch (gPomodoro.phase()) {
+        case wc::PomodoroEngine::Phase::kWork:
+            j += "work";
+            break;
+        case wc::PomodoroEngine::Phase::kBreak:
+            j += "break";
+            break;
+        default:
+            j += "idle";
+            break;
+    }
+    j += F("\"}");  // close phase value + m2 object
+    j += F(",\"fw\":\"world-clock 2.4 (built ");
     j += __DATE__;
     j += F(")\"}");
     return j;
@@ -395,7 +457,11 @@ void setup() {
     wc::ServiceServer::Actions actions;
     actions.startSelfTest = []() {
         gSelfTestUntilMs = millis() + 3000;
-        Serial.println("svc: display self-test (3 s)");
+        Serial.println("svc: module 1 self-test (3 s)");
+    };
+    actions.startSelfTest2 = []() {
+        gSelfTest2UntilMs = millis() + 3000;
+        Serial.println("svc: module 2 self-test (3 s)");
     };
     actions.forceResync = []() {
         gForceResync = true;
@@ -404,7 +470,7 @@ void setup() {
     actions.factoryReset = []() {
         gSettings.resetToDefaults();
         gMarket = gSettings.settings().market;
-        gDisplay.setBrightness(gSettings.settings().brightness);
+        applyBrightness(static_cast<int>(gSettings.settings().brightness));
         updateDisplay(wc::UtcClock::nowUtc());
         Serial.println("svc: factory reset (defaults restored)");
     };
@@ -418,12 +484,40 @@ void setup() {
         updateDisplay(wc::UtcClock::nowUtc());
     };
     actions.setBrightness = [](int level) {
-        if (level < 0 || level > 7) {
+        if (level < 0 || level > app::MAX_BRIGHTNESS) {
             return;
         }
         applyBrightness(level);  // persists + applies to both modules
     };
     actions.readKeys = []() { return gDisplay.readKeys(); };
+    actions.readKeys2 = []() { return gDisplay2.readKeys(); };
+    // Module-2 timer controls over HTTP: same operations as physical keys
+    // S1-S6, so both input paths stay in one place.
+    actions.m2Action = [](int op, int preset) {
+        const uint32_t ms = millis();
+        switch (op) {
+            case wc::ServiceServer::kM2Stopwatch:
+                m2Stopwatch(ms);
+                break;
+            case wc::ServiceServer::kM2Countdown:
+                m2CountdownArm(preset);
+                break;
+            case wc::ServiceServer::kM2Pomodoro:
+                m2PomodoroArm(preset);
+                break;
+            case wc::ServiceServer::kM2CyclePreset:
+                m2CyclePreset();
+                break;
+            case wc::ServiceServer::kM2Toggle:
+                m2Toggle(ms);
+                break;
+            case wc::ServiceServer::kM2Cancel:
+                m2Cancel();
+                break;
+            default:
+                break;
+        }
+    };
     actions.statusJson = statusJson;
     gServer.begin(actions);
     Serial.println("svc: service web page on port 8888 (http://<device-ip>:8888/)");

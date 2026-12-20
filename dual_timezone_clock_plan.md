@@ -1,6 +1,6 @@
 # World Clock — Engineering Implementation Plan
 
-**Version:** 2.3  
+**Version:** 2.4  
 **Status:** Core implemented and hardware-verified (world clock, LEDs, buttons, Wi-Fi/NTP); service web page added in v2.1. Remaining: watchdog, 72-hour soak, enclosure (post-v1).  
 **Hardware:** ESP32-S3-N16R8 + TM1638 eight-digit, eight-key, eight-LED board  
 **Display:** IST (`Asia/Kolkata`) fixed on the left + one selected world-market clock on the right (default New York `America/New_York`), switched by S1–S8  
@@ -8,6 +8,17 @@
 **RTC:** Not included in v1  
 
 ### Changelog
+- **v2.4 (2026-12-20):** Service page gained **module 2 controls** mirroring
+  physical keys S1–S6 (stopwatch, countdown/pomodoro arming with preset
+  dropdowns, cycle preset, start/pause, cancel-to-date via `POST /api/m2`),
+  a **separate module-2 self-test** (`/api/selftest2`, own 3 s window), a
+  second live button monitor (`/api/keys2`), and module-2 mode/state/phase in
+  `GET /api/status`. Module-2 key handling was refactored into shared
+  operations (`m2Stopwatch`/`m2CountdownArm`/`m2PomodoroArm`/`m2CyclePreset`/
+  `m2Toggle`/`m2Cancel`) so keys and web use one code path. Brightness range
+  narrowed to **0–3**: this panel renders only 4 distinguishable levels (UI
+  slider, API validation, S7/S8 keys, NVS default and load-time clamp all
+  updated via `app::MAX_BRIGHTNESS`).
 - **v2.3 (2026-12-20):** Added **module 2** (§12): a second TM1638 on the shared CLK/DIO bus with its own STB (GPIO 15/16/17). Idle display is the IST date (`YYYY.MM.DD`); S1–S8 drive a stopwatch and countdown timer (`HH.MM.SS.CC`, centiseconds), a Pomodoro engine with presets (25/5, 50/10, 90/20), and brightness −/+ affecting both modules. New pure state machines (`Stopwatch`, `Countdown`, `PomodoroEngine`, `TimerLedPolicy`) are host-tested; `DisplayRenderer` gained `renderTimer`/`renderDate`. All hardware-verified.
 - **v2.2 (2026-12-20):** Decimal points now serve as the hours/minutes separator: each four-digit group renders `HH.MM` (the dot is bit7 of the second digit's segment byte on each side). The display self-test lights all segments including the dots. `test_display_format` updated accordingly.
 - **v2.1 (2026-12-20):** Added a **service/admin web page** (§11, `src/web/ServiceServer`) on **port 8888** — the dedicated port leaves room for future optimizations and integrating additional devices: status dashboard (uptime, heap, chip temp, reset reason, Wi-Fi, NTP age, zone times), live button monitor, display self-test (all digits + LEDs), market/brightness controls, force NTP resync, reboot and factory reset. Brightness, previously deferred (§10), is now available via the page. Also fixed a latent NVS bug found during testing: settings were written with `putUInt` but read with `getUChar`, so market/brightness never survived a reboot (type mismatch returned defaults).
@@ -363,20 +374,24 @@ leaves room for future optimizations and integrating additional devices.
 
 **Dashboard (`GET /`, auto-refresh 2 s):** uptime, free heap, chip temperature,
 reset reason, Wi-Fi (state/RSSI/IP/MAC), NTP sync state + age, IST and selected
-market times, brightness, firmware build. Backed by `GET /api/status`.
+market times, module-2 mode/state/phase, brightness, firmware build. Backed by
+`GET /api/status`.
 
-**Live button monitor:** `GET /api/keys` polled every 300 ms; each of S1–S8
-lights up while pressed, so buttons can be verified without disassembly.
+**Live button monitors:** `GET /api/keys` and `GET /api/keys2` polled every
+300 ms; each of S1–S8 on either module lights up while pressed, so buttons can
+be verified without disassembly.
 
 **Actions (`POST`):**
 
 | Endpoint | Effect |
 |---|---|
-| `/api/selftest` | All 8 digits (`8`) + all 8 LEDs for 3 s (dead-segment/LED check) |
+| `/api/selftest` | Module 1: all 8 digits (`8`) + all 8 LEDs for 3 s |
+| `/api/selftest2` | Module 2: same pattern, separate window (v2.4) |
+| `/api/m2?op=…[&preset=N]` | Module-2 timer controls: `stopwatch`, `countdown`, `pomodoro`, `cycle`, `toggle`, `cancel`; optional `preset` (countdown 0–7, pomodoro 0–2) (v2.4) |
 | `/api/resync` | Force an immediate NTP sync (bypasses the backoff window) |
 | `/api/reboot` | `ESP.restart()` after the response flushes |
 | `/api/factory-reset` | Wipe NVS settings, restore defaults (§4.5 fields) |
-| `/api/brightness?level=0-7` | Display brightness, persisted (`saveBrightness`) |
+| `/api/brightness?level=0-3` | Display brightness (panel shows 4 levels), persisted; applies to BOTH modules via `applyBrightness` |
 | `/api/market?index=0-7` | Select market, persisted (`saveMarket`) |
 
 The page is a single embedded HTML/JS document (dark theme, no external

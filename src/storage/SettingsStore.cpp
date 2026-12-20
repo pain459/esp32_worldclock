@@ -22,6 +22,9 @@ void SettingsStore::load() {
     // reboots.
     settings_.brightness = static_cast<uint8_t>(
         prefs_.getUInt("bri", app::DEFAULT_BRIGHTNESS));
+    if (settings_.brightness > static_cast<uint8_t>(app::MAX_BRIGHTNESS)) {
+        settings_.brightness = app::DEFAULT_BRIGHTNESS;  // stale NVS from 0-7 era
+    }
     settings_.istFirst = prefs_.getBool("ord", true);
     settings_.workStart = static_cast<uint8_t>(
         prefs_.getUInt("wst", app::WORK_HOUR_START));

@@ -38,6 +38,9 @@ constexpr uint8_t WORK_HOUR_START = 9;                 // local, inclusive
 constexpr uint8_t WORK_HOUR_END = 18;                  // local, exclusive
 
 // Display defaults (plan §4.1)
-constexpr uint8_t DEFAULT_BRIGHTNESS = 4;  // of 8 TM1638 levels
+// This panel renders only 4 distinguishable brightness steps, so the usable
+// range is 0-3 even though the TM1638 command accepts 0-7.
+constexpr int MAX_BRIGHTNESS = 3;
+constexpr uint8_t DEFAULT_BRIGHTNESS = 2;  // middle of 0..MAX_BRIGHTNESS
 
 }  // namespace app

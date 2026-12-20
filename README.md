@@ -3,7 +3,7 @@
 World-clock desk clock on an **ESP32-S3-N16R8** with a **TM1638** 8-digit /
 8-key / 8-LED module. IST is fixed on the left; the right-hand digits show one
 of eight major world-market clocks, selected with buttons S1–S8. The
-engineering plan lives in `dual_timezone_clock_plan.md` (v2.3).
+engineering plan lives in `dual_timezone_clock_plan.md` (v2.4).
 
 ## Quick reference — buttons & LEDs
 
@@ -32,8 +32,8 @@ Market selection persists across reboots.
 | S4 | Cycle preset | Countdown: 1→5→10→15→25→30→45→60 min · Pomodoro: 25/5→50/10→90/20 |
 | S5 | Start / pause | Starts, pauses, resumes the running timer |
 | S6 | Reset / cancel | Clears the timer and returns to the date display |
-| S7 | Brightness − | Dims both modules (0–7, persisted) |
-| S8 | Brightness + | Brightens both modules (0–7, persisted) |
+| S7 | Brightness − | Dims both modules (0–3, persisted) |
+| S8 | Brightness + | Brightens both modules (0–3, persisted) |
 
 **LEDs**
 
@@ -107,17 +107,26 @@ optimizations and integrating additional devices. It provides:
 
 - **Status dashboard** (auto-refreshing): uptime, free heap, chip temperature,
   reset reason, Wi-Fi state/RSSI/IP/MAC, NTP sync state and age, IST and
-  selected-market times, brightness, firmware build.
-- **Live button monitor**: press S1–S8 and watch the key indicators react
-  (polled every 300 ms) — verifies buttons without disassembly.
-- **Display self-test**: all eight digits (`8`) + all eight LEDs for 3 s.
-- **Market selector / brightness slider**: set the right-hand market and
-  display brightness remotely (persisted, same NVS path as the buttons).
+  selected-market times, module-2 mode/state/phase, brightness, firmware build.
+- **Live button monitors**: press S1–S8 on either module and watch the key
+  indicators react (polled every 300 ms) — verifies buttons without disassembly.
+- **Module 1 controls**: market selector for the right-hand digits.
+- **Module 2 controls**: stopwatch / countdown / pomodoro buttons, cycle
+  preset, start/pause, cancel-to-date, plus preset dropdowns (countdown
+  1–60 min, pomodoro 25/5 · 50/10 · 90/20) — same operations as the physical
+  keys S1–S6.
+- **Per-module display self-test**: all eight digits (`8`) + all eight LEDs
+  for 3 s, independently for module 1 and module 2.
+- **Brightness slider**: 0–3 (the panel renders only 4 distinguishable
+  levels), applied to and persisted for **both** modules
+  (same NVS path and helper as the S7/S8 buttons).
 - **Force NTP resync**, **reboot**, and **factory reset** (wipe settings).
 
-JSON API: `GET /api/status`, `GET /api/keys`; `POST /api/selftest`,
-`POST /api/resync`, `POST /api/reboot`, `POST /api/factory-reset`,
-`POST /api/brightness?level=0-7`, `POST /api/market?index=0-7`.
+JSON API: `GET /api/status`, `GET /api/keys`, `GET /api/keys2`;
+`POST /api/selftest`, `POST /api/selftest2`, `POST /api/resync`,
+`POST /api/reboot`, `POST /api/factory-reset`,
+`POST /api/brightness?level=0-3`, `POST /api/market?index=0-7`,
+`POST /api/m2?op=stopwatch|countdown|pomodoro|cycle|toggle|cancel[&preset=N]`.
 
 ## Hardware
 
@@ -172,9 +181,9 @@ test/                 host-side Unity test suites
 
 ## Status
 
-Plan v2.3: world-clock mode implemented and hardware-verified — display,
+Plan v2.4: world-clock mode implemented and hardware-verified — display,
 button market selection with persistence, blinking minute timer, binary
-market LEDs, `HH.MM` separator dots, module 2 (timers + date), and the
-service web page (port 8888) with dashboard, button monitor, self-test and
-controls. Remaining plan items (watchdog, 72-hour soak, enclosure) are
-post-v1.
+market LEDs, `HH.MM` separator dots, module 2 (timers + date, brightness
+keys), and the service web page (port 8888) with dashboard, per-module
+button monitors, per-module self-tests, module-1 and module-2 controls.
+Remaining plan items (watchdog, 72-hour soak, enclosure) are post-v1.

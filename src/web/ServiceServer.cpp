@@ -1,5 +1,6 @@
 #include "web/ServiceServer.h"
 
+#include "AppConfig.h"
 #include "time/WorldMarkets.h"
 
 #include <Arduino.h>
@@ -69,24 +70,65 @@ const char* kPageHead = R"html(<!doctype html>
 </div>
 
 <div class="card">
-  <h2>Buttons (live)</h2>
-  <div class="keys" id="keys"></div>
+  <h2>Buttons &mdash; module 1 (live)</h2>
+  <div class="keys" id="m1keys"></div>
 </div>
 
 <div class="card">
-  <h2>Controls</h2>
+  <h2>Buttons &mdash; module 2 (live)</h2>
+  <div class="keys" id="m2keys"></div>
+</div>
+
+<div class="card">
+  <h2>Module 1 controls &mdash; world clock</h2>
   <label for="market">Market (right digits)</label>
   <select id="market">
 )html";
 
 const char* kPageTail = R"html(  </select>
-  <label for="bright">Brightness (0&ndash;7)</label>
+</div>
+
+<div class="card">
+  <h2>Module 2 controls &mdash; timers &amp; date</h2>
+  <div class="row" id="m2status">
+    <div class="item"><div class="k">Mode</div><div class="v" id="m2mode">&ndash;</div></div>
+    <div class="item"><div class="k">State</div><div class="v" id="m2state">&ndash;</div></div>
+    <div class="item"><div class="k">Pomodoro phase</div><div class="v" id="m2phase">&ndash;</div></div>
+  </div>
+  <div class="row" style="margin-top:.6rem">
+    <button onclick="act('/api/m2?op=stopwatch')">Stopwatch</button>
+    <button onclick="act('/api/m2?op=countdown')">Countdown</button>
+    <button onclick="act('/api/m2?op=pomodoro')">Pomodoro</button>
+    <button onclick="act('/api/m2?op=cycle')">Cycle preset</button>
+    <button onclick="act('/api/m2?op=toggle')">Start / pause</button>
+    <button onclick="act('/api/m2?op=cancel')">Cancel &rarr; date</button>
+  </div>
+  <div class="row" style="margin-top:.4rem">
+    <label for="cdpreset" style="margin:0">Countdown preset</label>
+    <select id="cdpreset">
+      <option value="0">1 min</option><option value="1">5 min</option>
+      <option value="2">10 min</option><option value="3">15 min</option>
+      <option value="4">25 min</option><option value="5">30 min</option>
+      <option value="6">45 min</option><option value="7">60 min</option>
+    </select>
+    <label for="pompreset" style="margin:0">Pomodoro preset</label>
+    <select id="pompreset">
+      <option value="0">25 / 5</option><option value="1">50 / 10</option>
+      <option value="2">90 / 20</option>
+    </select>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Device</h2>
+  <label for="bright">Brightness (0&ndash;3, both modules)</label>
   <div class="row">
-    <input type="range" id="bright" min="0" max="7" step="1" value="4">
-    <span id="bval">4</span>
+    <input type="range" id="bright" min="0" max="3" step="1" value="2">
+    <span id="bval">2</span>
   </div>
   <div style="margin-top:.8rem">
-    <button onclick="act('/api/selftest')">Display self-test</button>
+    <button onclick="act('/api/selftest')">Module 1 self-test</button>
+    <button onclick="act('/api/selftest2')">Module 2 self-test</button>
     <button onclick="act('/api/resync')">Force NTP resync</button>
     <button onclick="act('/api/reboot')">Reboot</button>
     <button class="danger" onclick="act('/api/factory-reset', 'Factory reset: wipe settings back to defaults?')">Factory reset</button>
@@ -95,12 +137,18 @@ const char* kPageTail = R"html(  </select>
 </div>
 
 <script>
-const keysEl = document.getElementById('keys');
-for (let i = 1; i <= 8; i++) {
-  const d = document.createElement('div');
-  d.className = 'key'; d.id = 'k' + i; d.textContent = 'S' + i;
-  keysEl.appendChild(d);
+function makeKeys(elId, prefix) {
+  const el = document.getElementById(elId);
+  for (let i = 1; i <= 8; i++) {
+    const d = document.createElement('div');
+    d.className = 'key'; d.id = prefix + i; d.textContent = 'S' + i;
+    el.appendChild(d);
+  }
 }
+// NOTE: ids must not collide across modules (an earlier 'keys'+'keys2' naming
+// nested module 2's boxes inside module 1's S2 box).
+makeKeys('m1keys', 'm1k');
+makeKeys('m2keys', 'm2k');
 function fmtDur(s) {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60;
   return (h ? h + 'h ' : '') + m + 'm ' + ss + 's';
@@ -126,13 +174,25 @@ async function refreshStatus() {
     document.getElementById('market').value = String(s.market.index);
     document.getElementById('bright').value = String(s.brightness);
     document.getElementById('bval').textContent = String(s.brightness);
+    if (s.m2) {
+      document.getElementById('m2mode').textContent = s.m2.mode;
+      document.getElementById('m2state').textContent = s.m2.running ? 'running' : 'idle';
+      document.getElementById('m2phase').textContent =
+        s.m2.mode === 'pomodoro' ? s.m2.phase : '\u2013';
+    }
   } catch (e) { /* device busy; retry next tick */ }
 }
 async function refreshKeys() {
   try {
     const k = await (await fetch('/api/keys')).json();
     for (let i = 0; i < 8; i++) {
-      document.getElementById('k' + (i + 1)).classList.toggle('on', !!k.pressed[i]);
+      document.getElementById('m1k' + (i + 1)).classList.toggle('on', !!k.pressed[i]);
+    }
+  } catch (e) {}
+  try {
+    const k = await (await fetch('/api/keys2')).json();
+    for (let i = 0; i < 8; i++) {
+      document.getElementById('m2k' + (i + 1)).classList.toggle('on', !!k.pressed[i]);
     }
   } catch (e) {}
 }
@@ -147,6 +207,10 @@ async function act(url, confirmMsg) {
   setTimeout(refreshStatus, 400);
 }
 document.getElementById('market').onchange = e => act('/api/market?index=' + e.target.value);
+document.getElementById('cdpreset').onchange =
+  e => act('/api/m2?op=countdown&preset=' + e.target.value);
+document.getElementById('pompreset').onchange =
+  e => act('/api/m2?op=pomodoro&preset=' + e.target.value);
 document.getElementById('bright').oninput =
   e => { document.getElementById('bval').textContent = e.target.value; };
 document.getElementById('bright').onchange =
@@ -184,11 +248,48 @@ void ServiceServer::begin(const Actions& actions) {
         server_.send(200, "application/json", actions_.statusJson());
     });
 
-    server_.on("/api/keys", HTTP_GET, [this]() { handleKeys(); });
+    server_.on("/api/keys", HTTP_GET, [this]() { handleKeys(actions_.readKeys); });
+    server_.on("/api/keys2", HTTP_GET, [this]() { handleKeys(actions_.readKeys2); });
 
     server_.on("/api/selftest", HTTP_POST, [this]() {
         actions_.startSelfTest();
-        server_.send(200, "text/plain", "display self-test running (3 s)");
+        server_.send(200, "text/plain", "module 1 self-test running (3 s)");
+    });
+
+    server_.on("/api/selftest2", HTTP_POST, [this]() {
+        actions_.startSelfTest2();
+        server_.send(200, "text/plain", "module 2 self-test running (3 s)");
+    });
+
+    // Module-2 timer controls, mirroring physical keys S1-S6:
+    //   op=stopwatch|countdown|pomodoro|cycle|toggle|cancel
+    //   optional preset=N (countdown 0-7 = 1/5/10/15/25/30/45/60 min;
+    //   pomodoro 0-2 = 25/5, 50/10, 90/20); omitted keeps the current preset.
+    server_.on("/api/m2", HTTP_POST, [this]() {
+        const String op = server_.arg("op");
+        int code = -1;
+        if (op == "stopwatch") {
+            code = kM2Stopwatch;
+        } else if (op == "countdown") {
+            code = kM2Countdown;
+        } else if (op == "pomodoro") {
+            code = kM2Pomodoro;
+        } else if (op == "cycle") {
+            code = kM2CyclePreset;
+        } else if (op == "toggle") {
+            code = kM2Toggle;
+        } else if (op == "cancel") {
+            code = kM2Cancel;
+        }
+        if (code < 0) {
+            server_.send(400, "text/plain",
+                         "bad op (expected stopwatch|countdown|pomodoro|cycle|"
+                         "toggle|cancel)");
+            return;
+        }
+        const int preset = server_.hasArg("preset") ? server_.arg("preset").toInt() : -1;
+        actions_.m2Action(code, preset);
+        server_.send(200, "text/plain", "module 2: " + op + " applied");
     });
 
     server_.on("/api/resync", HTTP_POST, [this]() {
@@ -205,8 +306,8 @@ void ServiceServer::begin(const Actions& actions) {
 
     server_.on("/api/brightness", HTTP_POST, [this]() {
         const int level = server_.arg("level").toInt();
-        if (level < 0 || level > 7) {
-            server_.send(400, "text/plain", "bad level (expected 0-7)");
+        if (level < 0 || level > app::MAX_BRIGHTNESS) {
+            server_.send(400, "text/plain", "bad level (expected 0-3)");
             return;
         }
         actions_.setBrightness(level);
@@ -231,8 +332,8 @@ void ServiceServer::handleClient() {
     server_.handleClient();
 }
 
-void ServiceServer::handleKeys() {
-    const std::uint8_t keys = actions_.readKeys();
+void ServiceServer::handleKeys(const std::function<std::uint8_t()>& readKeys) {
+    const std::uint8_t keys = readKeys();
     String j = F("{\"keys\":");
     j += String(keys);
     j += F(",\"pressed\":[");
