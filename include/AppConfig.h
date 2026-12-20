@@ -2,6 +2,19 @@
 
 #include <cstdint>
 
+// Wi-Fi credentials come from the uncommitted .env file, generated into
+// .pio/env_config.h at build time (scripts/env_flags.py). Empty SSID ->
+// firmware runs with Wi-Fi disabled.
+#if __has_include("env_config.h")
+#include "env_config.h"
+#endif
+#ifndef WIFI_SSID
+#define WIFI_SSID ""
+#endif
+#ifndef WIFI_PASS
+#define WIFI_PASS ""
+#endif
+
 // Application defaults — dual_timezone_clock_plan.md §4, §5.
 
 namespace app {

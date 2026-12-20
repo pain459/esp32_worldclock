@@ -1,6 +1,6 @@
 # Dual-Timezone Smart Clock — Engineering Implementation Plan
 
-**Version:** 1.1  
+**Version:** 1.2  
 **Status:** Design baseline / implementation ready after hardware validation  
 **Hardware:** ESP32-S3-N16R8 + TM1638 eight-digit, eight-key, eight-LED board  
 **Default:** IST (`Asia/Kolkata`) and ET (`America/New_York`)  
@@ -8,6 +8,7 @@
 **RTC:** Not included in v1  
 
 ### Changelog
+- **v1.2 (2026-12-20):** Wi-Fi provisioning changed for the actual network setup: credentials via uncommitted `.env` injected at build time (`scripts/env_flags.py`), DHCP addressing (router reserves a fixed IP for the device MAC); captive portal removed (deferred, §10). Board built-in RGB LED held off at boot (§3.3). Settings no longer store Wi-Fi credentials (§5.3).
 - **v1.1 (2026-12-20):** Resolved open design items — timezone mechanism fixed (POSIX TZ behind `TimezoneService`), 12/24-hour deferred out of v1 (S3 short-press repurposed to display-order swap), settings workflow and factory reset defined (§4.5), no-time/provisioning display states defined (§4.6), SECONDS digit layout fixed, NTP servers/backoff specified, level-shifting candidates named, TM1638 single-burst update rule added, latency acceptance criteria added, test matrix and risk table extended, deferred features collected in §10.
 - **v1.0:** Initial design baseline.
 
@@ -75,6 +76,7 @@ Build a self-contained desk clock displaying IST and US Eastern time simultaneou
 - Verify current draw with all eight LEDs and all digits lit at maximum brightness, including Wi-Fi peaks.
 - Check voltage at both boards under load, ground integrity, connector polarity and temperature.
 - Provide strain relief and insulating standoffs in the enclosure.
+- The board's built-in RGB LED (variant `RGB_BUILTIN`, GPIO 48) is explicitly held off at boot; its intended use is deferred to a future plan.
 
 ## 4. User-interface specification
 
@@ -132,18 +134,18 @@ Daytime is clock-based, not astronomical sunrise/sunset. Work-hours are configur
 
 ### 4.5 Settings workflow (SETTINGS mode)
 
-- Entry: long-press S7. Fields cycle with S7 in fixed order: brightness (1–8) → display order (IST–ET / ET–IST) → work-hours start (0–23) → work-hours end (0–23) → Wi-Fi re-provision → factory reset.
+- Entry: long-press S7. Fields cycle with S7 in fixed order: brightness (1–8) → display order (IST–ET / ET–IST) → work-hours start (0–23) → work-hours end (0–23) → factory reset.
 - Adjust: S5/S6 decrease/increase (or toggle). Factory reset: S6 selects `RESET?`, S8 confirms, S4 cancels.
 - Exit: S8 saves and exits; 30 s inactivity timeout exits without saving uncommitted changes.
 - Writes: changes are staged in RAM; a single NVS write occurs on save/timeout (satisfies AC 8 — no flash writes on UI refresh). Wi-Fi re-provision writes credentials immediately via the WiFi stack.
 - Settings carry a schema version; on mismatch or corruption, safe defaults are used (CLK-501).
 
-### 4.6 No-time and provisioning display states
+### 4.6 No-time and network-credential states
 
 - No valid UTC time: all eight digits show `-` (`--------`); D1–D6 off; D7 reflects Wi-Fi state (AC 7/12).
-- First boot with no stored credentials: device enters provisioning AP mode automatically (ESP32 SoftAP, SSID `WorldClock-Setup`, captive portal at 192.168.4.1). Display shows `--------` with D7 slow-blinking during AP mode.
+- Wi-Fi credentials come from an uncommitted `.env` file at the repo root, injected at build time (`scripts/env_flags.py` generates `.pio/env_config.h`); the device uses DHCP (the router reserves a fixed IP for the device MAC). No SoftAP/captive portal in v1.
+- With empty credentials the firmware runs with Wi-Fi disabled and logs this; the display still shows the no-time state.
 - After connecting, the display stays `--------` until the first successful SNTP sync; connection alone does not imply valid time.
-- Re-provisioning later is available via the settings field in §4.5.
 
 ## 5. Firmware architecture
 
@@ -206,7 +208,7 @@ No blocking Wi-Fi loops or long delays in the main UI loop. Use a display frameb
 
 ### 5.3 Settings
 
-NVS stores: brightness level, display order, work-hour boundaries, zone identifiers (default IST/ET; exposed in the UI only when zone selection ships), and Wi-Fi credentials via the WiFi stack's NVS storage (plaintext at rest — never printed to serial logs; no encryption claim). Settings carry a schema version; on mismatch or corruption, safe defaults are used. Writes occur only on committed changes (§4.5), never on UI refresh.
+NVS stores: brightness level, display order, work-hour boundaries, and zone identifiers (default IST/ET; exposed in the UI only when zone selection ships). Wi-Fi credentials are not stored in NVS: they come from the uncommitted `.env` at build time (§4.6) and are never printed to serial logs. Settings carry a schema version; on mismatch or corruption, safe defaults are used. Writes occur only on committed changes (§4.5), never on UI refresh.
 
 ## 6. Delivery phases and Jira-style work items
 
@@ -233,7 +235,7 @@ NVS stores: brightness level, display order, work-hour boundaries, zone identifi
 
 ### Phase 2 — UTC and timezone engine
 
-- CLK-201: Implement Wi-Fi connection and SoftAP captive-portal provisioning (§4.6, SSID `WorldClock-Setup`). **AC:** First boot without credentials enters AP mode; device connects after reboot and retries without freezing UI.
+- CLK-201: Implement Wi-Fi station connection with DHCP and build-time credentials from `.env` (§4.6). **AC:** Device connects using credentials from `.env` and retries with backoff after reboot without freezing UI; empty credentials log and disable Wi-Fi. Done in v1.2.
 - CLK-202: Implement SNTP with server rotation and backoff (§5.1) and valid-time state. **AC:** Initial sync recorded; invalid time never displayed as valid; retry backoff observable in diagnostics.
 - CLK-203: Implement IST conversion. **AC:** UTC+05:30 correct around date boundaries.
 - CLK-204: Implement ET conversion with DST. **AC:** Spring/fall transition tests pass across multiple years.
@@ -248,7 +250,7 @@ NVS stores: brightness level, display order, work-hour boundaries, zone identifi
 - CLK-303: Implement button scanning/debouncing. **AC:** No duplicate short presses or spurious long presses in repeated testing.
 - CLK-304: Implement brightness control. **AC:** S5/S6 change levels and persist after reboot.
 - CLK-305: Implement temporary date, seconds and diagnostics views. **AC:** Views return to DUAL after 5 s or S8.
-- CLK-306: Implement the SETTINGS workflow (§4.5): field cycling, staged changes, single NVS write on exit/timeout, 30 s timeout, factory reset with confirmation. **AC:** Every §4.5 field is configurable; factory reset restores defaults and clears Wi-Fi credentials (pairs with CLK-501).
+- CLK-306: Implement the SETTINGS workflow (§4.5): field cycling, staged changes, single NVS write on exit/timeout, 30 s timeout, factory reset with confirmation. **AC:** Every §4.5 field is configurable; factory reset restores defaults (Wi-Fi credentials live in `.env` and are untouched) (pairs with CLK-501).
 
 **Exit gate:** All eight switches have observable, documented actions.
 
@@ -334,6 +336,7 @@ Host-side timezone tests must be re-run on target once per release: ESP32 newlib
 
 ## 10. Deferred and candidate enhancements (post-v1)
 
+- SoftAP/captive-portal Wi-Fi provisioning (replaced for now by build-time `.env` + DHCP).
 - 12/24-hour format with a defined AM/PM presentation policy (S3 long-press reserved).
 - Configurable zone selection (S1/S2 long-press) via a tz database behind `TimezoneService`.
 - DS3231 RTC for accuracy across power cycles while offline.

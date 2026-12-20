@@ -3,8 +3,6 @@
 #include <cstdint>
 #include <string>
 
-#include <DNSServer.h>
-#include <WebServer.h>
 #include <WiFi.h>
 
 namespace wc {
@@ -13,12 +11,12 @@ enum class WifiState {
     kIdle,
     kConnecting,
     kConnected,
-    kFailed,        // retry scheduled (backoff)
-    kProvisioningAp,
+    kFailed,  // retry scheduled (backoff)
 };
 
-// Wi-Fi connectivity + first-boot provisioning (plan §4.6, CLK-201).
-// Target-only (Arduino WiFi stack). Non-blocking: poll() from the main loop.
+// Wi-Fi station connectivity (plan §5.3): credentials come from the
+// build-time .env, addressing is DHCP (MAC-reserved fixed IP at the
+// router). No captive portal in v1. Non-blocking: poll() from the loop.
 class WifiManager {
 public:
     void begin(const std::string& ssid, const std::string& pass);
@@ -28,19 +26,10 @@ public:
     int rssi() const;
     static const char* stateName(WifiState s);
 
-    // Provisioning: SoftAP "WorldClock-Setup" + captive portal.
-    void startProvisioningAp();
-    void handlePortal();  // call every loop while AP is active
-    // Returns true once when credentials were submitted via the portal.
-    bool takeSavedCreds(std::string& ssid, std::string& pass);
-
 private:
-    static constexpr const char* kApSsid = "WorldClock-Setup";
     static constexpr uint32_t kConnectTimeoutMs = 15000;
 
     void scheduleRetry();
-    void servePortalForm();
-    void handlePortalSave();
 
     std::string ssid_;
     std::string pass_;
@@ -48,12 +37,6 @@ private:
     uint32_t startedAtMs_ = 0;
     uint32_t retryAtMs_ = 0;
     uint32_t failCount_ = 0;
-    bool apActive_ = false;
-    bool credsSaved_ = false;
-    std::string savedSsid_;
-    std::string savedPass_;
-    DNSServer dns_;
-    WebServer server_{80};
 };
 
 }  // namespace wc
