@@ -72,9 +72,25 @@ static void sendFrame2(std::uint8_t next[16]) {
     }
 }
 
+// Brightness is a shared setting: persist it and apply to BOTH modules.
+// Used by module-2 S7/S8 and the service-page slider.
+static void applyBrightness(int level) {
+    if (level < 0) {
+        level = 0;
+    }
+    if (level > 7) {
+        level = 7;
+    }
+    const std::uint8_t lvl = static_cast<std::uint8_t>(level);
+    gSettings.saveBrightness(lvl);
+    gDisplay.setBrightness(lvl);
+    gDisplay2.setBrightness(lvl);
+}
+
 // Module-2 key events (debounced, one short press each):
 //   S1 stopwatch (fresh start) | S2 countdown (arm preset) | S3 pomodoro (arm)
 //   S4 cycle preset | S5 start/pause-resume | S6 reset/cancel -> date
+//   S7 brightness down | S8 brightness up (both modules)
 static void handleM2Keys(std::uint8_t events, uint32_t ms) {
     if (!events) {
         return;
@@ -131,8 +147,12 @@ static void handleM2Keys(std::uint8_t events, uint32_t ms) {
                 gCountdown.reset();
                 gPomodoro.stop();
                 break;
-            default:
-                break;  // S7, S8 reserved
+            case 6:  // S7: brightness down (both modules)
+                applyBrightness(static_cast<int>(gSettings.settings().brightness) - 1);
+                break;
+            case 7:  // S8: brightness up (both modules)
+                applyBrightness(static_cast<int>(gSettings.settings().brightness) + 1);
+                break;
         }
     }
 }
@@ -401,9 +421,7 @@ void setup() {
         if (level < 0 || level > 7) {
             return;
         }
-        gSettings.saveBrightness(static_cast<std::uint8_t>(level));
-        gDisplay.setBrightness(static_cast<std::uint8_t>(level));
-        gDisplay2.setBrightness(static_cast<std::uint8_t>(level));
+        applyBrightness(level);  // persists + applies to both modules
     };
     actions.readKeys = []() { return gDisplay.readKeys(); };
     actions.statusJson = statusJson;

@@ -32,7 +32,8 @@ Market selection persists across reboots.
 | S4 | Cycle preset | Countdown: 1→5→10→15→25→30→45→60 min · Pomodoro: 25/5→50/10→90/20 |
 | S5 | Start / pause | Starts, pauses, resumes the running timer |
 | S6 | Reset / cancel | Clears the timer and returns to the date display |
-| S7, S8 | Reserved | — |
+| S7 | Brightness − | Dims both modules (0–7, persisted) |
+| S8 | Brightness + | Brightens both modules (0–7, persisted) |
 
 **LEDs**
 
@@ -79,9 +80,10 @@ A second TM1638 module (STB=15, CLK=16, DIO=17; shares module 1's CLK/DIO bus)
 adds a stopwatch, countdown and Pomodoro timer, plus an idle IST date display
 (`YYYY.MM.DD`, shown as dashes until the first NTP sync). Timers run in
 `HH.MM.SS.CC` format where CC is centiseconds (hours clamp at 99). The timer
-engines are pure, drift-free state machines (host-tested), and both modules
-share the NVS brightness level. See the quick reference above for the key
-mapping and LED behavior.
+engines are pure, drift-free state machines (host-tested). S7/S8 adjust the
+display brightness on **both** modules (persisted; the service-page slider
+shares the same setting). See the quick reference above for the key mapping
+and LED behavior.
 
 ## Wi-Fi & time
 

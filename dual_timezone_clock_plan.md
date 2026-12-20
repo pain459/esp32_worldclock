@@ -8,7 +8,7 @@
 **RTC:** Not included in v1  
 
 ### Changelog
-- **v2.3 (2026-12-20):** Added **module 2** (§12): a second TM1638 on the shared CLK/DIO bus with its own STB (GPIO 15/16/17). Idle display is the IST date (`YYYY.MM.DD`); S1–S6 drive a stopwatch and countdown timer (`HH.MM.SS.CC`, centiseconds) and a Pomodoro engine with presets (25/5, 50/10, 90/20). New pure state machines (`Stopwatch`, `Countdown`, `PomodoroEngine`, `TimerLedPolicy`) are host-tested; `DisplayRenderer` gained `renderTimer`/`renderDate`. All hardware-verified.
+- **v2.3 (2026-12-20):** Added **module 2** (§12): a second TM1638 on the shared CLK/DIO bus with its own STB (GPIO 15/16/17). Idle display is the IST date (`YYYY.MM.DD`); S1–S8 drive a stopwatch and countdown timer (`HH.MM.SS.CC`, centiseconds), a Pomodoro engine with presets (25/5, 50/10, 90/20), and brightness −/+ affecting both modules. New pure state machines (`Stopwatch`, `Countdown`, `PomodoroEngine`, `TimerLedPolicy`) are host-tested; `DisplayRenderer` gained `renderTimer`/`renderDate`. All hardware-verified.
 - **v2.2 (2026-12-20):** Decimal points now serve as the hours/minutes separator: each four-digit group renders `HH.MM` (the dot is bit7 of the second digit's segment byte on each side). The display self-test lights all segments including the dots. `test_display_format` updated accordingly.
 - **v2.1 (2026-12-20):** Added a **service/admin web page** (§11, `src/web/ServiceServer`) on **port 8888** — the dedicated port leaves room for future optimizations and integrating additional devices: status dashboard (uptime, heap, chip temp, reset reason, Wi-Fi, NTP age, zone times), live button monitor, display self-test (all digits + LEDs), market/brightness controls, force NTP resync, reboot and factory reset. Brightness, previously deferred (§10), is now available via the page. Also fixed a latent NVS bug found during testing: settings were written with `putUInt` but read with `getUChar`, so market/brightness never survived a reboot (type mismatch returned defaults).
 - **v2.0 (2026-12-20):** World-clock pivot per user direction ("a world clock, not a menu abyss"). The right-hand zone is no longer fixed ET: **S1–S8 each select one of eight major world-market clocks** (Sydney, Tokyo, Hong Kong, Singapore, Dubai, London, Frankfurt, New York) shown on the right while **IST stays fixed on the left**; the selection persists to NVS (default New York). LEDs repurposed into two groups: **D1–D4 = minute timer** (one LED fills every 15 s, all four lit = completed minute, then resets; derived from the real clock so it never drifts) and **D5–D8 = selected market number in binary** (weights D5=8, D6=4, D7=2, D8=1, MSB→LSB). Brightness buttons, the SETTINGS workflow (§4.5), temporary views (date/seconds/diagnostics/status) and the display-order swap are deferred (§10). The time engine (`TimezoneService`/NTP/Wi-Fi), TM1638 driver and host tests carry over unchanged; the eight market POSIX TZ strings are validated against their IANA zones across a full year.
@@ -398,8 +398,8 @@ serializes all bus access). Pins: **STB=GPIO15, CLK=GPIO16, DIO=GPIO17**
 (module 1 keeps GPIO 4/5/6). Both modules share the NVS brightness level.
 
 **Modes.** Module 2 idles on the IST **date** (`YYYY.MM.DD`, dots as
-separators; dashes until the first NTP sync). Six of its eight keys drive the
-timers; S7/S8 are reserved.
+separators; dashes until the first NTP sync). Its eight keys drive the timers
+and the shared brightness.
 
 | Key | Action |
 |---|---|
@@ -409,6 +409,8 @@ timers; S7/S8 are reserved.
 | S4 | Cycle preset (only while not running) |
 | S5 | Start / pause-resume |
 | S6 | Reset / cancel → back to date |
+| S7 | Brightness − (both modules, persisted) |
+| S8 | Brightness + (both modules, persisted) |
 
 **Presets.** Countdown: 1, 5, 10, 15, 25, 30, 45, 60 minutes. Pomodoro:
 25/5, 50/10, 90/20 (work/break minutes); phases alternate automatically and
