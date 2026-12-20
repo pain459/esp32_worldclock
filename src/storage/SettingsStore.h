@@ -16,6 +16,8 @@ struct ClockSettings {
     bool istFirst = true;  // display order: left zone
     uint8_t workStart = app::WORK_HOUR_START;
     uint8_t workEnd = app::WORK_HOUR_END;
+    // Selected world-market clock (index 0-7 -> S1..S8). Default New York (7).
+    uint8_t market = 7;
 };
 
 class SettingsStore {
@@ -26,6 +28,7 @@ public:
     const ClockSettings& settings() const { return settings_; }
 
     void saveBrightness(uint8_t level);
+    void saveMarket(uint8_t index);  // persists selected market (0-7)
 
 private:
     static constexpr uint32_t kSchemaVersion = 1;

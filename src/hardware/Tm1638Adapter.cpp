@@ -45,18 +45,18 @@ void Tm1638Adapter::writeByte(std::uint8_t b) {
 }
 
 std::uint8_t Tm1638Adapter::readByteRaw() {
+    // Caller must hold DIO in INPUT (bus released) for the entire read so the
+    // ESP32 never fights the TM1638's output. Sample after CLK falls.
     std::uint8_t b = 0;
-    pinMode(dioPin_, INPUT);
     for (int i = 0; i < 8; ++i) {
         digitalWrite(clkPin_, LOW);
-        delayMicroseconds(kBitDelayUs);
         if (digitalRead(dioPin_) == HIGH) {
             b |= static_cast<std::uint8_t>(1 << i);
         }
+        delayMicroseconds(kBitDelayUs);
         digitalWrite(clkPin_, HIGH);
         delayMicroseconds(kBitDelayUs);
     }
-    pinMode(dioPin_, OUTPUT);
     return b;
 }
 
@@ -121,17 +121,26 @@ void Tm1638Adapter::writeFrame(const std::uint8_t grid[16]) {
 }
 
 std::uint8_t Tm1638Adapter::readKeys() {
+    // Set address 0x00 first (matches the reference driver; keeps the pointer
+    // consistent even though the key scan itself is address-independent).
+    digitalWrite(stbPin_, LOW);
+    writeByte(kCmdAddrBase);
+    digitalWrite(stbPin_, HIGH);
+
     digitalWrite(stbPin_, LOW);
     delayMicroseconds(kBitDelayUs);
     writeByte(kCmdReadKeys);
-    delayMicroseconds(kBitDelayUs);  // Twait before reading
+    delayMicroseconds(kBitDelayUs * 3);  // Twait before the chip drives DIO
 
+    // Hold DIO released (input) across all 4 bytes; bit (n-1) of the result
+    // is key Sn (byte i shifted left by i lands S(i*4+1..4) at bits i*4..).
+    pinMode(dioPin_, INPUT);
     std::uint8_t keys = 0;
     for (int i = 0; i < 4; ++i) {
-        // Key Sn = bit 4*((n-1)/4) of byte ((n-1)%4); shifting byte i by i
-        // lands every key at bit (n-1) of the result.
         keys |= static_cast<std::uint8_t>(readByteRaw() << i);
     }
+    pinMode(dioPin_, OUTPUT);
+    digitalWrite(dioPin_, LOW);
     digitalWrite(stbPin_, HIGH);
     return keys;
 }

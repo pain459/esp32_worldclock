@@ -30,6 +30,10 @@ public:
 
     // No-time state (plan §4.6, AC 12): all eight digits show '-'.
     static void renderNoTime(std::uint8_t frame[16]);
+
+    // Apply an 8-LED bitmap (bit i = LED D(i+1)) to the frame's odd (LED)
+    // bytes. D1..D8 map to grid indices 1,3,...,15 (bit0 of each byte).
+    static void applyLedBitmap(std::uint8_t ledBitmap, std::uint8_t frame[16]);
 };
 
 }  // namespace wc

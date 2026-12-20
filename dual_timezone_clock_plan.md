@@ -1,20 +1,21 @@
 # Dual-Timezone Smart Clock — Engineering Implementation Plan
 
-**Version:** 1.2  
+**Version:** 2.0  
 **Status:** Design baseline / implementation ready after hardware validation  
 **Hardware:** ESP32-S3-N16R8 + TM1638 eight-digit, eight-key, eight-LED board  
-**Default:** IST (`Asia/Kolkata`) and ET (`America/New_York`)  
+**Display:** IST (`Asia/Kolkata`) fixed on the left + one selected world-market clock on the right (default ET `America/New_York`), switched by S1–S8  
 **Power:** Dedicated regulated 5 V input  
 **RTC:** Not included in v1  
 
 ### Changelog
+- **v2.0 (2026-12-20):** World-clock pivot per user direction ("a world clock, not a menu abyss"). The right-hand zone is no longer fixed ET: **S1–S8 each select one of eight major world-market clocks** (Sydney, Tokyo, Hong Kong, Singapore, Dubai, London, Frankfurt, New York) shown on the right while **IST stays fixed on the left**; the selection persists to NVS (default New York). LEDs repurposed into two groups: **D1–D4 = minute timer** (one LED fills every 15 s, all four lit = completed minute, then resets; derived from the real clock so it never drifts) and **D5–D8 = selected market number in binary** (weights D5=8, D6=4, D7=2, D8=1, MSB→LSB). Brightness buttons, the SETTINGS workflow (§4.5), temporary views (date/seconds/diagnostics/status) and the display-order swap are deferred (§10). The time engine (`TimezoneService`/NTP/Wi-Fi), TM1638 driver and host tests carry over unchanged; the eight market POSIX TZ strings are validated against their IANA zones across a full year.
 - **v1.2 (2026-12-20):** Wi-Fi provisioning changed for the actual network setup: credentials via uncommitted `.env` injected at build time (`scripts/env_flags.py`), DHCP addressing (router reserves a fixed IP for the device MAC); captive portal removed (deferred, §10). Board built-in RGB LED held off at boot (§3.3). Settings no longer store Wi-Fi credentials (§5.3).
 - **v1.1 (2026-12-20):** Resolved open design items — timezone mechanism fixed (POSIX TZ behind `TimezoneService`), 12/24-hour deferred out of v1 (S3 short-press repurposed to display-order swap), settings workflow and factory reset defined (§4.5), no-time/provisioning display states defined (§4.6), SECONDS digit layout fixed, NTP servers/backoff specified, level-shifting candidates named, TM1638 single-burst update rule added, latency acceptance criteria added, test matrix and risk table extended, deferred features collected in §10.
 - **v1.0:** Initial design baseline.
 
 ## 1. Objective and scope
 
-Build a self-contained desk clock displaying IST and US Eastern time simultaneously as `HHMM HHMM` on the eight-digit TM1638 module. Support daylight-saving changes automatically, eight independently controlled indicator LEDs, eight buttons, brightness control, temporary secondary views, and recovery from network failures. Run all logic on the ESP32-S3 without cloud or server dependencies.
+Build a self-contained world-clock desk clock displaying IST (fixed reference) and a selected world-market time simultaneously as `HHMM HHMM` on the eight-digit TM1638 module. Eight buttons select among eight major market clocks, eight LEDs act as a minute timer and market selector, daylight-saving changes are handled automatically, and network failures are recoverable. Run all logic on the ESP32-S3 without cloud or server dependencies.
 
 ### In scope
 - Wi-Fi provisioning, SNTP time acquisition, UTC-based timekeeping, IANA-style timezone conversion including EST/EDT.
@@ -26,7 +27,7 @@ Build a self-contained desk clock displaying IST and US Eastern time simultaneou
 
 ## 2. Acceptance criteria for the finished product
 
-1. Both zones appear simultaneously in normal mode: default left four digits IST, right four digits ET, 24-hour time; display order is a persisted setting (S3 short-press swaps).
+1. Both zones appear simultaneously in normal (world-clock) mode: left four digits IST (fixed), right four digits the selected world market, 24-hour time; the selected market is persisted (default New York).
 2. Correct conversion on both US daylight-saving transitions, including dates around the transition; never use a fixed IST–ET offset.
 3. Time derives from a single UTC source; no independent per-zone counters.
 4. All eight buttons and eight LEDs pass individual hardware and application tests.
@@ -93,46 +94,41 @@ Build a self-contained desk clock displaying IST and US Eastern time simultaneou
 
 | Mode | Entry | Contents | Exit |
 |---|---|---|---|
-| DUAL | Default / S8 | IST HHMM + ET HHMM | Persistent |
-| IST_DATE | S1 | IST date in unambiguous 8-digit format `YYYYMMDD` | Auto-return after 5 s |
-| ET_DATE | S2 | ET local date `YYYYMMDD` | Auto-return after 5 s |
-| SECONDS | S4 | IST HHMMSS on digits 1–6; sync age in hours on digits 7–8 (00–99, clamped) | Auto-return after 5 s |
-| DIAGNOSTICS | Long S4 | NTP age, Wi-Fi and firmware status through short numeric screens | S8 / timeout |
-| SETTINGS | Long S7 | Local configuration workflow | Save/exit or timeout |
+| DUAL (world clock) | Default | IST HHMM (left, fixed reference) + selected market HHMM (right) | Persistent |
 
-The seconds-mode layout in §4.2 is final; validate digit rendering against the actual module during CLK-103. Never imply the board can show letters it cannot render.
+The right-hand zone is the world market selected by S1–S8 (§4.3) and persisted across reboots (default New York). In v2.0 market selection is the only user interaction; the temporary views (IST/ET date, SECONDS, diagnostics, Wi-Fi status) and the SETTINGS workflow are deferred (§10). The board renders digits and `-` only; never imply it can show letters it cannot render.
 
-### 4.3 Button mapping
+### 4.3 Button mapping (world-market selector)
 
-| Button | Short press | Long press |
-|---|---|---|
-| S1 | IST date | IST zone selection (future-enabled setting) |
-| S2 | ET date | ET zone selection (future-enabled setting) |
-| S3 | Swap left/right zone order (persisted) | Reserved (future 12/24 h) |
-| S4 | Temporary seconds view | Diagnostics |
-| S5 | Decrease brightness | Minimum brightness |
-| S6 | Increase brightness | Maximum brightness |
-| S7 | Cycle temporary views | Settings |
-| S8 | Return to dual clock | Wi-Fi/status view |
+Each button carries one major world-market clock; a short press selects it for the right-hand digits. IST stays fixed on the left as the reference. There are no long-press actions in v2.0. Markets are ordered "follow the sun" (earliest open → latest close).
 
-**Behavior:** debounce 30–50 ms, long press threshold 800 ms, no repeated long-press events, button events queued independently of display refresh. 12/24-hour format is deferred to post-v1 (§10): with four digits per zone there is no room for an unambiguous AM/PM marker, so v1 is 24-hour only. S8 long-press shows a quick status snapshot — sync age in hours (4 digits) and Wi-Fi RSSI in dBm (e.g. `-45`); S4 long-press runs the full diagnostics cycle.
-
-### 4.4 LED mapping
-
-| LED | Meaning | ON condition | OFF / fault behavior |
+| Button | Market | IANA zone | POSIX TZ |
 |---|---|---|---|
-| D1 | IST daytime | IST local time 06:00–17:59 | Otherwise off |
-| D2 | IST working hours | IST Mon–Fri 09:00–17:59 | Otherwise off |
-| D3 | ET daytime | ET local time 06:00–17:59 | Otherwise off |
-| D4 | ET working hours | ET Mon–Fri 09:00–17:59 | Otherwise off |
-| D5 | Work-hours overlap | Both D2 and D4 true | Otherwise off |
-| D6 | ET DST | ET currently in EDT | Off in EST |
-| D7 | Wi-Fi | Connected | Off when disconnected |
-| D8 | UTC time validity | Solid if sync age <= 24 h; slow blink if older but valid | Off if never synchronized |
+| S1 | Sydney | `Australia/Sydney` | `AEST-10AEDT,M10.1.0,M4.1.0/3` |
+| S2 | Tokyo | `Asia/Tokyo` | `JST-9` |
+| S3 | Hong Kong | `Asia/Hong_Kong` | `HKT-8` |
+| S4 | Singapore | `Asia/Singapore` | `SGT-8` |
+| S5 | Dubai | `Asia/Dubai` | `GST-4` |
+| S6 | London | `Europe/London` | `GMT0BST,M3.5.0/1,M10.5.0/2` |
+| S7 | Frankfurt | `Europe/Berlin` | `CET-1CEST,M3.5.0,M10.5.0/3` |
+| S8 | New York | `America/New_York` | `EST5EDT,M3.2.0,M11.1.0` |
 
-Daytime is clock-based, not astronomical sunrise/sunset. Work-hours are configurable and do not automatically exclude holidays. The LED behaviors for invalid time take precedence over calendar-dependent meanings: D1–D6 off until UTC is valid. Verify physical LED-to-digit adjacency during CLK-101: on the standard TM1638 layout, D3/D4 (ET indicators) sit over digit positions 3–4, which are IST digits in the default order. Document the mismatch; do not move LED meanings to fix cosmetics.
+**Behavior:** debounce 30–50 ms, one short press per physical press (no auto-repeat while held), button events queued independently of display refresh, press → visible response < 100 ms. The selected market persists to NVS and is restored at boot (default New York). Each market's POSIX TZ string is validated against its IANA zone across a full year (DST included) by `test_world_markets`.
+
+### 4.4 LED mapping (minute timer + market selector)
+
+The eight LEDs split into two independent, non-overlapping groups:
+
+| LEDs | Function | Behavior |
+|---|---|---|
+| D1–D4 | Minute timer | One LED fills every 15 s: D1 at 0–14 s, +D2 at 15–29 s, +D3 at 30–44 s, +D4 at 45–59 s. All four lit marks a completed minute, then it resets to D1. Derived from the real clock's seconds (`sec % 60`), so it stays aligned to `:00` and never drifts. |
+| D5–D8 | Market selector | Selected market number (1–8) in binary, weights **D5=8, D6=4, D7=2, D8=1** (MSB→LSB, "computer-science order"). Persistent — reflects the current selection at all times, including at boot. |
+
+Because the groups do not overlap, the minute timer and the market selector coexist without conflict. Before the first valid UTC sync the minute timer is meaningless, so only the market selector (D5–D8) is shown. Example: New York = 8 = `1000` → only D5 lit; Sydney = 1 = `0001` → only D8 lit; London = 6 = `0110` → D6+D7 lit.
 
 ### 4.5 Settings workflow (SETTINGS mode)
+
+> **Deferred in v2.0.** The SETTINGS workflow is not exposed through the buttons in the world-clock UI (see §10); the only persisted user selection is the market (§4.3). The workflow below is retained for a future revision.
 
 - Entry: long-press S7. Fields cycle with S7 in fixed order: brightness (1–8) → display order (IST–ET / ET–IST) → work-hours start (0–23) → work-hours end (0–23) → factory reset.
 - Adjust: S5/S6 decrease/increase (or toggle). Factory reset: S6 selects `RESET?`, S8 confirms, S4 cancels.
@@ -142,7 +138,7 @@ Daytime is clock-based, not astronomical sunrise/sunset. Work-hours are configur
 
 ### 4.6 No-time and network-credential states
 
-- No valid UTC time: all eight digits show `-` (`--------`); D1–D6 off; D7 reflects Wi-Fi state (AC 7/12).
+- No valid UTC time: all eight digits show `-` (`--------`); minute timer (D1–D4) off; market selector (D5–D8) still shows the selected market.
 - Wi-Fi credentials come from an uncommitted `.env` file at the repo root, injected at build time (`scripts/env_flags.py` generates `.pio/env_config.h`); the device uses DHCP (the router reserves a fixed IP for the device MAC). No SoftAP/captive portal in v1.
 - With empty credentials the firmware runs with Wi-Fi disabled and logs this; the display still shows the no-time state.
 - After connecting, the display stays `--------` until the first successful SNTP sync; connection alone does not imply valid time.
@@ -243,14 +239,12 @@ NVS stores: brightness level, display order, work-hour boundaries, and zone iden
 
 **Exit gate:** UTC engine and timezone tests pass independently of display hardware.
 
-### Phase 3 — Display and buttons
+### Phase 3 — Display and buttons (world clock)
 
-- CLK-301: Implement 4+4 dual display with persisted order (default IST on digits 1–4, ET on digits 5–8). **AC:** Correct leading zeros; S3 short-press swaps order and the swap survives reboot.
-- CLK-302: Verify decimal-point mapping. **AC:** Separator policy documented and flicker-free.
-- CLK-303: Implement button scanning/debouncing. **AC:** No duplicate short presses or spurious long presses in repeated testing.
-- CLK-304: Implement brightness control. **AC:** S5/S6 change levels and persist after reboot.
-- CLK-305: Implement temporary date, seconds and diagnostics views. **AC:** Views return to DUAL after 5 s or S8.
-- CLK-306: Implement the SETTINGS workflow (§4.5): field cycling, staged changes, single NVS write on exit/timeout, 30 s timeout, factory reset with confirmation. **AC:** Every §4.5 field is configurable; factory reset restores defaults (Wi-Fi credentials live in `.env` and are untouched) (pairs with CLK-501).
+- CLK-301: Implement 4+4 world-clock display: IST on digits 1–4 (fixed reference), selected market on digits 5–8. **AC:** Correct leading zeros; selected market persists across reboot (default New York). **DONE (v2.0).**
+- CLK-303: Implement button scanning/debouncing for S1–S8 market select. **AC:** No duplicate presses or spurious events; press → visible response < 100 ms. **DONE (v2.0).**
+- CLK-307: Implement LED minute timer (D1–D4, 15 s per LED, clock-aligned) + market binary selector (D5–D8, weights 8-4-2-1). **AC:** Timer fills/resets on the minute; binary matches the selected market. **DONE (v2.0).**
+- CLK-302 / CLK-304 / CLK-305 / CLK-306 (decimal-point separators, brightness control, temporary date/seconds/diagnostics views, SETTINGS workflow): **deferred** (§10).
 
 **Exit gate:** All eight switches have observable, documented actions.
 
@@ -332,14 +326,17 @@ Host-side timezone tests must be re-run on target once per release: ESP32 newlib
 4. Initialize the PlatformIO repository and run the Phase 1 hardware diagnostic firmware.
 5. Only after hardware passes, implement UTC, timezone rules and display state machine.
 
-**Definition of done:** A safe, standalone, stable clock that continuously shows IST and ET, uses every button and LED, handles DST correctly, and clearly reports network/time validity without relying on a backend.
+**Definition of done:** A safe, standalone, stable world clock that continuously shows IST and the selected market, uses every button and LED, handles DST correctly, and clearly reports network/time validity without relying on a backend.
 
 ## 10. Deferred and candidate enhancements (post-v1)
 
+- Brightness control (S5/S6) and the SETTINGS workflow (§4.5) — deferred; only market selection is user-facing in v2.0.
+- Temporary views: IST/ET date, SECONDS, diagnostics (long S4), Wi-Fi/status snapshot (long S8).
+- Display-order swap (IST/market left-right) and a persisted order setting.
+- Daytime / work-hours LED policy (the old D1–D6 meanings) — replaced in v2.0 by the minute timer + market binary.
+- Additional or user-configurable markets beyond the fixed eight (§4.3).
 - SoftAP/captive-portal Wi-Fi provisioning (replaced for now by build-time `.env` + DHCP).
-- 12/24-hour format with a defined AM/PM presentation policy (S3 long-press reserved).
-- Configurable zone selection (S1/S2 long-press) via a tz database behind `TimezoneService`.
+- 12/24-hour format with a defined AM/PM presentation policy.
 - DS3231 RTC for accuracy across power cycles while offline.
 - HTTP Date-header time fallback for NTP-blocked networks.
-- Night auto-dim derived from the existing D1/D3 daytime policy.
 - Alarms, audio, mobile app, remote backend (out of scope per §1).

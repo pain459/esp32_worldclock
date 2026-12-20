@@ -55,4 +55,11 @@ void DisplayRenderer::renderNoTime(std::uint8_t frame[16]) {
     }
 }
 
+void DisplayRenderer::applyLedBitmap(std::uint8_t ledBitmap, std::uint8_t frame[16]) {
+    // LED D(i+1) lives at grid index 2*i+1; its byte's bit0 is the LED state.
+    for (int i = 0; i < 8; ++i) {
+        frame[2 * i + 1] = ((ledBitmap >> i) & 0x01) ? 0x01 : 0x00;
+    }
+}
+
 }  // namespace wc
