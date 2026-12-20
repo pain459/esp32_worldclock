@@ -1,19 +1,101 @@
 # esp32_worldclock
 
-world clock with 1638 and more.
+World-clock desk clock on an **ESP32-S3-N16R8** with a **TM1638** 8-digit /
+8-key / 8-LED module. IST is fixed on the left; the right-hand digits show one
+of eight major world-market clocks, selected with buttons S1–S8. The
+engineering plan lives in `dual_timezone_clock_plan.md` (v2.0).
 
-Dual-timezone desk clock (IST + US Eastern) on an ESP32-S3-N16R8 with a
-TM1638 8-digit / 8-key / 8-LED module. The engineering plan lives in
-`dual_timezone_clock_plan.md`.
+## Display & controls
 
-## Build
+- **Left four digits:** IST (`Asia/Kolkata`), fixed reference zone.
+- **Right four digits:** the selected market clock (24 h). Each button maps to
+  one market, in "follow the sun" order:
 
-- Target firmware (ESP32-S3-N16R8): `pio run`
-- Host-side unit tests: `pio test -e native`
-- Upload: `pio run -t upload` (device on `/dev/ttyACM0`)
-- Monitor: `pio device monitor` (115200 baud)
+  | Button | Market | Zone |
+  |---|---|---|
+  | S1 | Sydney | `Australia/Sydney` |
+  | S2 | Tokyo | `Asia/Tokyo` |
+  | S3 | Hong Kong | `Asia/Hong_Kong` |
+  | S4 | Singapore | `Asia/Singapore` |
+  | S5 | Dubai | `Asia/Dubai` |
+  | S6 | London | `Europe/London` |
+  | S7 | Frankfurt | `Europe/Berlin` |
+  | S8 | New York | `America/New_York` |
+
+  The selection persists across reboots (NVS); default is New York. Daylight
+  saving is handled automatically via POSIX TZ rules, each validated against
+  its IANA zone across a full year by `test_world_markets`.
+
+- **LEDs D1–D4 (above IST):** minute timer. One LED advances every 15 s; the
+  newest (leading) LED blinks at ~1 Hz while completed LEDs stay steadily lit.
+  All four lit marks a completed minute, then it resets. Aligned to the real
+  clock's seconds, so it never drifts.
+- **LEDs D5–D8 (above market):** selected market number in binary, weights
+  D5=8, D6=4, D7=2, D8=1 (e.g. New York = 8 → only D5 lit; London = 6 → D6+D7).
+
+## Wi-Fi & time
+
+Credentials come from an uncommitted `.env` file in the repo root, injected at
+build time by `scripts/env_flags.py` (never committed):
+
+```
+WIFI_SSID=your-ssid
+WIFI_PASS=your-password
+```
+
+The device connects via DHCP (reserve a fixed IP for its MAC on the router)
+and syncs time from NTP (`pool.ntp.org`), re-syncing periodically. No captive
+portal, no cloud dependencies.
+
+## Hardware
+
+| TM1638 pin | ESP32-S3 GPIO |
+|---|---|
+| STB | 4 |
+| CLK | 5 |
+| DIO | 6 |
+
+Powered from a dedicated regulated 5 V input. The board's built-in LED (GPIO
+48) is held off.
+
+## Build & flash
+
+```bash
+pio run -e esp32-s3-n16r8          # build firmware
+pio run -e esp32-s3-n16r8 -t upload  # flash (device on /dev/ttyACM0)
+pio device monitor                 # serial console, 115200 baud
+```
+
+## Tests
+
+Host-side unit tests run without hardware (pure `time/` and `ui/` modules):
+
+```bash
+pio test -e native
+```
+
+Six suites / 27 cases: timezone conversion + DST, UTC clock, world-market
+POSIX-vs-IANA sweep, display formatting, button debounce state machine, and
+LED policy (minute timer blink + market binary).
+
+## Project layout
+
+```
+src/
+  main.cpp            app wiring: buttons -> market -> display + LEDs
+  time/               UtcClock, TimezoneService, WorldMarkets (8-zone table)
+  ui/                 DisplayRenderer, ButtonController, LedPolicy
+  hardware/           Tm1638Adapter (bit-bang driver: frame write, key read)
+  network/            WifiManager, NtpSync
+  storage/            SettingsStore (NVS: selected market)
+include/              BoardConfig, AppConfig, RetryPolicy
+scripts/env_flags.py  .env -> .pio/env_config.h (Wi-Fi creds at build time)
+test/                 host-side Unity test suites
+```
 
 ## Status
 
-Phase 0 scaffold: buildable project skeleton plus the timezone engine with
-host-side DST tests. Hardware bring-up (TM1638) is pending per plan §9.
+World-clock mode (plan v2.0) is implemented and verified on hardware: display,
+button market selection with persistence, blinking minute timer, and binary
+market LEDs all confirmed. Remaining plan items (watchdog, 72-hour soak,
+enclosure) are post-v1.
