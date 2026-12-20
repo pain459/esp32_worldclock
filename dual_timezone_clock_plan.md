@@ -1,9 +1,9 @@
-# Dual-Timezone Smart Clock — Engineering Implementation Plan
+# World Clock — Engineering Implementation Plan
 
 **Version:** 2.1  
-**Status:** Design baseline / implementation ready after hardware validation  
+**Status:** Core implemented and hardware-verified (world clock, LEDs, buttons, Wi-Fi/NTP); service web page added in v2.1. Remaining: watchdog, 72-hour soak, enclosure (post-v1).  
 **Hardware:** ESP32-S3-N16R8 + TM1638 eight-digit, eight-key, eight-LED board  
-**Display:** IST (`Asia/Kolkata`) fixed on the left + one selected world-market clock on the right (default ET `America/New_York`), switched by S1–S8  
+**Display:** IST (`Asia/Kolkata`) fixed on the left + one selected world-market clock on the right (default New York `America/New_York`), switched by S1–S8  
 **Power:** Dedicated regulated 5 V input  
 **RTC:** Not included in v1  
 
@@ -29,7 +29,7 @@ Build a self-contained world-clock desk clock displaying IST (fixed reference) a
 ## 2. Acceptance criteria for the finished product
 
 1. Both zones appear simultaneously in normal (world-clock) mode: left four digits IST (fixed), right four digits the selected world market, 24-hour time; the selected market is persisted (default New York).
-2. Correct conversion on both US daylight-saving transitions, including dates around the transition; never use a fixed IST–ET offset.
+2. Correct conversion across daylight-saving transitions in every DST-observing market (including dates around the transition); never use a fixed IST–market offset.
 3. Time derives from a single UTC source; no independent per-zone counters.
 4. All eight buttons and eight LEDs pass individual hardware and application tests.
 5. Normal display returns automatically after temporary views and is never blocked by Wi-Fi operations.
@@ -84,12 +84,12 @@ Build a self-contained world-clock desk clock displaying IST (fixed reference) a
 
 ### 4.1 Normal display
 
-- Digits 1–4: IST `HHMM`.
-- Digits 5–8: ET `HHMM`.
+- Digits 1–4: IST `HHMM` (fixed reference zone).
+- Digits 5–8: selected world-market `HHMM` (S1–S8, §4.3; default New York).
 - Default 24-hour format with leading zeros.
-- Decimal points may serve as separators **only if their physical positions and TM1638 mapping support it**. Otherwise display plain `HHMMHHMM` and use enclosure labels `IST` and `ET`.
-- Physical zone labels should be printed/engraved near the digit groups; the 7-segment hardware cannot reliably spell full zone names.
-- ET changes between EST and EDT according to `America/New_York`; the underlying UTC time remains continuous.
+- Decimal points may serve as separators **only if their physical positions and TM1638 mapping support it**. Otherwise display plain `HHMMHHMM`.
+- Physical zone labels should be printed/engraved near the digit groups; the 7-segment hardware cannot reliably spell full zone names. The right-hand label changes with the selected market (shown on the service page and via the D5–D8 binary indicator).
+- Each market's zone follows its own DST rules (e.g. New York EST↔EDT, London GMT↔BST, Sydney AEST↔AEDT); the underlying UTC time remains continuous.
 
 ### 4.2 Modes
 
@@ -97,7 +97,7 @@ Build a self-contained world-clock desk clock displaying IST (fixed reference) a
 |---|---|---|---|
 | DUAL (world clock) | Default | IST HHMM (left, fixed reference) + selected market HHMM (right) | Persistent |
 
-The right-hand zone is the world market selected by S1–S8 (§4.3) and persisted across reboots (default New York). In v2.0 market selection is the only user interaction; the temporary views (IST/ET date, SECONDS, diagnostics, Wi-Fi status) and the SETTINGS workflow are deferred (§10). The board renders digits and `-` only; never imply it can show letters it cannot render.
+The right-hand zone is the world market selected by S1–S8 (§4.3) and persisted across reboots (default New York). In v2.0 market selection is the only user interaction; the temporary views (date, SECONDS, diagnostics, Wi-Fi status) and the SETTINGS workflow are deferred (§10). The board renders digits and `-` only; never imply it can show letters it cannot render.
 
 ### 4.3 Button mapping (world-market selector)
 
@@ -131,7 +131,7 @@ Because the groups do not overlap, the minute timer and the market selector coex
 
 > **Deferred in v2.0.** The SETTINGS workflow is not exposed through the buttons in the world-clock UI (see §10); the only persisted user selection is the market (§4.3). The workflow below is retained for a future revision.
 
-- Entry: long-press S7. Fields cycle with S7 in fixed order: brightness (1–8) → display order (IST–ET / ET–IST) → work-hours start (0–23) → work-hours end (0–23) → factory reset.
+- Entry: long-press S7. Fields cycle with S7 in fixed order: brightness (1–8) → display order (IST–market / market–IST) → work-hours start (0–23) → work-hours end (0–23) → factory reset.
 - Adjust: S5/S6 decrease/increase (or toggle). Factory reset: S6 selects `RESET?`, S8 confirms, S4 cancels.
 - Exit: S8 saves and exits; 30 s inactivity timeout exits without saving uncommitted changes.
 - Writes: changes are staged in RAM; a single NVS write occurs on save/timeout (satisfies AC 8 — no flash writes on UI refresh). Wi-Fi re-provision writes credentials immediately via the WiFi stack.
@@ -205,9 +205,15 @@ No blocking Wi-Fi loops or long delays in the main UI loop. Use a display frameb
 
 ### 5.3 Settings
 
-NVS stores: brightness level, display order, work-hour boundaries, and zone identifiers (default IST/ET; exposed in the UI only when zone selection ships). Wi-Fi credentials are not stored in NVS: they come from the uncommitted `.env` at build time (§4.6) and are never printed to serial logs. Settings carry a schema version; on mismatch or corruption, safe defaults are used. Writes occur only on committed changes (§4.5), never on UI refresh.
+NVS stores: brightness level, the selected world-market index (§4.3, default New York), display order, and work-hour boundaries. Wi-Fi credentials are not stored in NVS: they come from the uncommitted `.env` at build time (§4.6) and are never printed to serial logs. Settings carry a schema version; on mismatch or corruption, safe defaults are used. Writes occur only on committed changes (§4.5), never on UI refresh.
 
 ## 6. Delivery phases and Jira-style work items
+
+> **Historical record.** The phase/task list below reflects the original v1
+> dual-timezone (IST + ET) delivery plan and is kept for traceability. The
+> current world-clock design is specified in §4 and §11; its timezone/DST
+> correctness is covered by `test_world_markets` (a full-year POSIX-vs-IANA
+> sweep across all eight markets), not the ET-specific items here.
 
 ### Phase 0 — Repository and specification
 
@@ -280,6 +286,11 @@ NVS stores: brightness level, display order, work-hour boundaries, and zone iden
 
 ## 7. Test matrix
 
+> **Historical record.** The IST/ET scenarios below are the original v1
+> baseline. Current DST correctness for all eight markets is covered by
+> `test_world_markets` (full-year sweep), and LED/button/display behavior by
+> `test_led_policy`, `test_button_state` and `test_display_format`.
+
 | Test | Expected outcome |
 |---|---|
 | IST 23:59 -> 00:00 | Date changes correctly without ET corruption |
@@ -310,7 +321,7 @@ Host-side timezone tests must be re-run on target once per release: ESP32 newlib
 | 5 V TM1638 DIO damages ESP32 | Validate bidirectional level shifting or qualified 3.3 V operation |
 | Decimal points not where expected | Hardware test; support plain HHMMHHMM |
 | ESP32-S3 board has reserved pins | Confirm exact board schematic before GPIO assignment |
-| ET DST rule errors | Regression tests across spring/fall transitions and year boundaries |
+| Market DST rule errors | Regression tests across spring/fall transitions and year boundaries (`test_world_markets`) |
 | Offline reboot has no accurate time | Display invalid state; future DS3231 option |
 | LED/button conflicts with TM1638 scanning | Use vetted driver and hardware tests |
 | Display flicker from network tasks | Nonblocking design and framebuffer |
@@ -332,7 +343,7 @@ Host-side timezone tests must be re-run on target once per release: ESP32 newlib
 ## 10. Deferred and candidate enhancements (post-v1)
 
 - Brightness control via buttons (S5/S6) and the SETTINGS workflow (§4.5) — deferred; brightness is adjustable from the service page (§11).
-- Temporary views: IST/ET date, SECONDS, diagnostics (long S4), Wi-Fi/status snapshot (long S8).
+- Temporary views: date, SECONDS, diagnostics (long S4), Wi-Fi/status snapshot (long S8).
 - Display-order swap (IST/market left-right) and a persisted order setting.
 - Daytime / work-hours LED policy (the old D1–D6 meanings) — replaced in v2.0 by the minute timer + market binary.
 - Additional or user-configurable markets beyond the fixed eight (§4.3).

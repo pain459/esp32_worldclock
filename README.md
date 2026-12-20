@@ -3,7 +3,7 @@
 World-clock desk clock on an **ESP32-S3-N16R8** with a **TM1638** 8-digit /
 8-key / 8-LED module. IST is fixed on the left; the right-hand digits show one
 of eight major world-market clocks, selected with buttons S1–S8. The
-engineering plan lives in `dual_timezone_clock_plan.md` (v2.0).
+engineering plan lives in `dual_timezone_clock_plan.md` (v2.1).
 
 ## Display & controls
 
@@ -107,7 +107,8 @@ src/
   ui/                 DisplayRenderer, ButtonController, LedPolicy
   hardware/           Tm1638Adapter (bit-bang driver: frame write, key read)
   network/            WifiManager, NtpSync
-  storage/            SettingsStore (NVS: selected market)
+  storage/            SettingsStore (NVS: market, brightness)
+  web/                ServiceServer (service web page, port 8888)
 include/              BoardConfig, AppConfig, RetryPolicy
 scripts/env_flags.py  .env -> .pio/env_config.h (Wi-Fi creds at build time)
 test/                 host-side Unity test suites
@@ -115,7 +116,8 @@ test/                 host-side Unity test suites
 
 ## Status
 
-World-clock mode (plan v2.0) is implemented and verified on hardware: display,
-button market selection with persistence, blinking minute timer, and binary
-market LEDs all confirmed. Remaining plan items (watchdog, 72-hour soak,
-enclosure) are post-v1.
+Plan v2.1: world-clock mode implemented and hardware-verified — display,
+button market selection with persistence, blinking minute timer, binary
+market LEDs, and the service web page (port 8888) with dashboard, button
+monitor, self-test and controls. Remaining plan items (watchdog, 72-hour
+soak, enclosure) are post-v1.

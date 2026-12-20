@@ -30,14 +30,14 @@ void DisplayRenderer::hhmmToSegments(int hour, int minute, std::uint8_t out[4]) 
     out[3] = digitSegment(static_cast<char>('0' + minute % 10));
 }
 
-void DisplayRenderer::renderDual(const ZoneTime& ist, const ZoneTime& et,
+void DisplayRenderer::renderDual(const ZoneTime& ist, const ZoneTime& market,
                                  std::uint8_t frame[16]) {
     std::uint8_t seg[4];
     hhmmToSegments(ist.hour, ist.minute, seg);
     for (int i = 0; i < 4; ++i) {
         frame[2 * i] = seg[i];
     }
-    hhmmToSegments(et.hour, et.minute, seg);
+    hhmmToSegments(market.hour, market.minute, seg);
     for (int i = 0; i < 4; ++i) {
         frame[2 * (4 + i)] = seg[i];
     }

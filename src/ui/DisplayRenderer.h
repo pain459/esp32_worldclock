@@ -23,9 +23,10 @@ public:
     // 24-hour HH MM (with leading zeros) into 4 segment bytes.
     static void hhmmToSegments(int hour, int minute, std::uint8_t out[4]);
 
-    // DUAL mode: IST HHMM on digits 0-3, ET HHMM on digits 4-7.
-    // LEDs are cleared here; LedPolicy composes them before the frame is sent.
-    static void renderDual(const ZoneTime& ist, const ZoneTime& et,
+    // World-clock display: IST HHMM on digits 0-3, selected market HHMM on
+    // digits 4-7. LEDs are cleared here; LedPolicy composes them before the
+    // frame is sent.
+    static void renderDual(const ZoneTime& ist, const ZoneTime& market,
                            std::uint8_t frame[16]);
 
     // No-time state (plan §4.6, AC 12): all eight digits show '-'.
