@@ -5,6 +5,45 @@ World-clock desk clock on an **ESP32-S3-N16R8** with a **TM1638** 8-digit /
 of eight major world-market clocks, selected with buttons S1–S8. The
 engineering plan lives in `dual_timezone_clock_plan.md` (v2.3).
 
+## Quick reference — buttons & LEDs
+
+**Module 1 — world clock** (idle display: IST `HH.MM` + market `HH.MM`)
+
+| Key | Function |
+|---|---|
+| S1 | Sydney |
+| S2 | Tokyo |
+| S3 | Hong Kong |
+| S4 | Singapore |
+| S5 | Dubai |
+| S6 | London |
+| S7 | Frankfurt |
+| S8 | New York (default) |
+
+Market selection persists across reboots.
+
+**Module 2 — timers & date** (idle display: IST date `YYYY.MM.DD`)
+
+| Key | Function | Details |
+|---|---|---|
+| S1 | Stopwatch | Starts immediately; shows `HH.MM.SS.CC` |
+| S2 | Countdown | Arms the selected preset; S5 starts it |
+| S3 | Pomodoro | Arms the selected preset; S5 starts it |
+| S4 | Cycle preset | Countdown: 1→5→10→15→25→30→45→60 min · Pomodoro: 25/5→50/10→90/20 |
+| S5 | Start / pause | Starts, pauses, resumes the running timer |
+| S6 | Reset / cancel | Clears the timer and returns to the date display |
+| S7, S8 | Reserved | — |
+
+**LEDs**
+
+| Module | LEDs | Meaning |
+|---|---|---|
+| 1 | D1–D4 | Minute timer: one LED per 15 s; the leading LED blinks at ~1 Hz |
+| 1 | D5–D8 | Market number in binary: D5=8, D6=4, D7=2, D8=1 |
+| 2 | Stopwatch | D1–D4 minute progress (same 15 s style as module 1) |
+| 2 | Countdown | D1–D8 progress bar; all blink ~5 s at completion, then back to date |
+| 2 | Pomodoro | D1–D4 work progress, D5–D8 break progress |
+
 ## Display & controls
 
 - **Left four digits:** IST (`Asia/Kolkata`), fixed reference zone.
@@ -37,19 +76,12 @@ engineering plan lives in `dual_timezone_clock_plan.md` (v2.3).
 ## Module 2 — timers & date
 
 A second TM1638 module (STB=15, CLK=16, DIO=17; shares module 1's CLK/DIO bus)
-adds timers and a date display:
-
-- **Idle:** IST date as `YYYY.MM.DD`.
-- **Stopwatch (S1):** `HH.MM.SS.CC` (centiseconds), S5 pause/resume.
-- **Countdown (S2):** presets 1/5/10/15/25/30/45/60 min (S4 cycles), S5 start;
-  the 8 LEDs fill as a progress bar, then blink ~5 s at completion and return
-  to the date.
-- **Pomodoro (S3):** presets 25/5, 50/10, 90/20 (S4 cycles); work progress
-  fills D1–D4, break progress fills D5–D8; phases alternate automatically.
-- **S6** resets/cancels back to the date. S7/S8 reserved.
-
-The timer engines are pure, drift-free state machines (host-tested), and both
-modules share the NVS brightness level.
+adds a stopwatch, countdown and Pomodoro timer, plus an idle IST date display
+(`YYYY.MM.DD`, shown as dashes until the first NTP sync). Timers run in
+`HH.MM.SS.CC` format where CC is centiseconds (hours clamp at 99). The timer
+engines are pure, drift-free state machines (host-tested), and both modules
+share the NVS brightness level. See the quick reference above for the key
+mapping and LED behavior.
 
 ## Wi-Fi & time
 
