@@ -61,12 +61,19 @@ std::uint8_t Tm1638Adapter::readByteRaw() {
 }
 
 void Tm1638Adapter::clear() {
-    std::uint8_t frame[1 + 1 + 16];
-    frame[0] = kCmdDataAutoInc;
-    frame[1] = kCmdAddrBase;  // address 0x00
-    std::fill(frame + 2, frame + 18, 0);
+    // Transaction 1: data-write mode set (auto address increment, base addr 0).
+    // Must be its own STB transaction: if 0xC0 followed 0x40 inside one burst,
+    // the chip would consume 0xC0 as data and shift the whole frame by one byte.
     digitalWrite(stbPin_, LOW);
-    for (int i = 0; i < 18; ++i) {
+    writeByte(kCmdDataAutoInc);
+    digitalWrite(stbPin_, HIGH);
+
+    // Transaction 2: set address 0x00, then 16 display-RAM bytes (auto-increment).
+    std::uint8_t frame[1 + 16];
+    frame[0] = kCmdAddrBase;  // address 0x00
+    std::fill(frame + 1, frame + 17, 0);
+    digitalWrite(stbPin_, LOW);
+    for (int i = 0; i < 17; ++i) {
         writeByte(frame[i]);
     }
     digitalWrite(stbPin_, HIGH);
@@ -89,18 +96,25 @@ void Tm1638Adapter::displayOff() {
 }
 
 void Tm1638Adapter::writeFrame(const std::uint8_t grid[16]) {
-    std::uint8_t frame[1 + 1 + 16];
-    frame[0] = kCmdDataAutoInc;
-    frame[1] = kCmdAddrBase;
+    // Transaction 1: data-write mode set (auto address increment, base addr 0).
+    // Kept in its own STB transaction so the 0xC0 below is parsed as the
+    // set-address command, not as data (which would shift the frame by one).
+    digitalWrite(stbPin_, LOW);
+    writeByte(kCmdDataAutoInc);
+    digitalWrite(stbPin_, HIGH);
+
+    // Transaction 2: set address 0x00 + all 16 bytes in one burst so digits
+    // update atomically (anti-ghosting). Digit bytes live at even grid indices,
+    // LED bytes at odd ones. Reversal flips order for modules whose address 0
+    // is the rightmost digit.
+    std::uint8_t frame[1 + 16];
+    frame[0] = kCmdAddrBase;  // address 0x00
     for (int i = 0; i < 16; ++i) {
-        // Digit bytes live at even grid indices, LED bytes at odd ones.
-        // Reversal flips digit order (and LED order) for modules whose
-        // address 0 is the rightmost digit.
         int src = reversed_ ? (15 - i) : i;
-        frame[2 + i] = grid[src];
+        frame[1 + i] = grid[src];
     }
     digitalWrite(stbPin_, LOW);
-    for (int i = 0; i < 18; ++i) {
+    for (int i = 0; i < 17; ++i) {
         writeByte(frame[i]);
     }
     digitalWrite(stbPin_, HIGH);
