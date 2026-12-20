@@ -121,7 +121,7 @@ The eight LEDs split into two independent, non-overlapping groups:
 
 | LEDs | Function | Behavior |
 |---|---|---|
-| D1–D4 | Minute timer | One LED fills every 15 s: D1 at 0–14 s, +D2 at 15–29 s, +D3 at 30–44 s, +D4 at 45–59 s. All four lit marks a completed minute, then it resets to D1. Derived from the real clock's seconds (`sec % 60`), so it stays aligned to `:00` and never drifts. |
+| D1–D4 | Minute timer | One LED "fills" every 15 s: D1 at 0–14 s, +D2 at 15–29 s, +D3 at 30–44 s, +D4 at 45–59 s. The **most recent (leading) LED blinks at ~1 Hz** to mark the passing seconds while earlier LEDs stay steadily lit; all four lit marks a completed minute, then it resets to D1. Derived from the real clock's seconds (`sec % 60`), so it stays aligned to `:00` and never drifts. |
 | D5–D8 | Market selector | Selected market number (1–8) in binary, weights **D5=8, D6=4, D7=2, D8=1** (MSB→LSB, "computer-science order"). Persistent — reflects the current selection at all times, including at boot. |
 
 Because the groups do not overlap, the minute timer and the market selector coexist without conflict. Before the first valid UTC sync the minute timer is meaningless, so only the market selector (D5–D8) is shown. Example: New York = 8 = `1000` → only D5 lit; Sydney = 1 = `0001` → only D8 lit; London = 6 = `0110` → D6+D7 lit.

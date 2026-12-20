@@ -61,8 +61,10 @@ static void updateDisplay(std::int64_t nowUtc) {
         const wc::ZoneTime mkt = gMarkets[gMarket]->toZone(nowUtc);
         wc::DisplayRenderer::renderDual(ist, mkt, next);
         const std::uint8_t secInMinute = static_cast<std::uint8_t>(nowUtc % 60);
+        // ~1 Hz blink (500 ms on / 500 ms off) for the leading minute-timer LED.
+        const bool blinkOn = ((millis() / 500) & 1u) == 0;
         wc::DisplayRenderer::applyLedBitmap(
-            wc::LedPolicy::compute(secInMinute, marketNumber), next);
+            wc::LedPolicy::compute(secInMinute, marketNumber, blinkOn), next);
     }
     sendFrame(next);
 }
