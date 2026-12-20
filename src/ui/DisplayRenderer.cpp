@@ -41,6 +41,10 @@ void DisplayRenderer::renderDual(const ZoneTime& ist, const ZoneTime& market,
     for (int i = 0; i < 4; ++i) {
         frame[2 * (4 + i)] = seg[i];
     }
+    // Decimal point separates hours from minutes on each side: HH.MM HH.MM.
+    // The dot is bit7 of the digit's segment byte, on the second digit.
+    frame[2] |= kDotBit;   // IST: after the second (hours) digit
+    frame[10] |= kDotBit;  // market: after the second (hours) digit
     for (int i = 1; i < 16; i += 2) {
         frame[i] = 0x00;  // LED bytes; LedPolicy owns them later
     }

@@ -17,15 +17,18 @@ namespace wc {
 
 class DisplayRenderer {
 public:
+    // Decimal-point separator bit (bit7 of a digit's segment byte).
+    static constexpr std::uint8_t kDotBit = 0x80;
+
     // Segment encoding for '0'-'9', '-' (middle bar) and anything else (blank).
     static std::uint8_t digitSegment(char d);
 
     // 24-hour HH MM (with leading zeros) into 4 segment bytes.
     static void hhmmToSegments(int hour, int minute, std::uint8_t out[4]);
 
-    // World-clock display: IST HHMM on digits 0-3, selected market HHMM on
-    // digits 4-7. LEDs are cleared here; LedPolicy composes them before the
-    // frame is sent.
+    // World-clock display: IST HH.MM on digits 0-3, selected market HH.MM on
+    // digits 4-7 (decimal point separates hours from minutes). LEDs are
+    // cleared here; LedPolicy composes them before the frame is sent.
     static void renderDual(const ZoneTime& ist, const ZoneTime& market,
                            std::uint8_t frame[16]);
 

@@ -1,6 +1,6 @@
 # World Clock — Engineering Implementation Plan
 
-**Version:** 2.1  
+**Version:** 2.2  
 **Status:** Core implemented and hardware-verified (world clock, LEDs, buttons, Wi-Fi/NTP); service web page added in v2.1. Remaining: watchdog, 72-hour soak, enclosure (post-v1).  
 **Hardware:** ESP32-S3-N16R8 + TM1638 eight-digit, eight-key, eight-LED board  
 **Display:** IST (`Asia/Kolkata`) fixed on the left + one selected world-market clock on the right (default New York `America/New_York`), switched by S1–S8  
@@ -8,6 +8,7 @@
 **RTC:** Not included in v1  
 
 ### Changelog
+- **v2.2 (2026-12-20):** Decimal points now serve as the hours/minutes separator: each four-digit group renders `HH.MM` (the dot is bit7 of the second digit's segment byte on each side). The display self-test lights all segments including the dots. `test_display_format` updated accordingly.
 - **v2.1 (2026-12-20):** Added a **service/admin web page** (§11, `src/web/ServiceServer`) on **port 8888** — the dedicated port leaves room for future optimizations and integrating additional devices: status dashboard (uptime, heap, chip temp, reset reason, Wi-Fi, NTP age, zone times), live button monitor, display self-test (all digits + LEDs), market/brightness controls, force NTP resync, reboot and factory reset. Brightness, previously deferred (§10), is now available via the page. Also fixed a latent NVS bug found during testing: settings were written with `putUInt` but read with `getUChar`, so market/brightness never survived a reboot (type mismatch returned defaults).
 - **v2.0 (2026-12-20):** World-clock pivot per user direction ("a world clock, not a menu abyss"). The right-hand zone is no longer fixed ET: **S1–S8 each select one of eight major world-market clocks** (Sydney, Tokyo, Hong Kong, Singapore, Dubai, London, Frankfurt, New York) shown on the right while **IST stays fixed on the left**; the selection persists to NVS (default New York). LEDs repurposed into two groups: **D1–D4 = minute timer** (one LED fills every 15 s, all four lit = completed minute, then resets; derived from the real clock so it never drifts) and **D5–D8 = selected market number in binary** (weights D5=8, D6=4, D7=2, D8=1, MSB→LSB). Brightness buttons, the SETTINGS workflow (§4.5), temporary views (date/seconds/diagnostics/status) and the display-order swap are deferred (§10). The time engine (`TimezoneService`/NTP/Wi-Fi), TM1638 driver and host tests carry over unchanged; the eight market POSIX TZ strings are validated against their IANA zones across a full year.
 - **v1.2 (2026-12-20):** Wi-Fi provisioning changed for the actual network setup: credentials via uncommitted `.env` injected at build time (`scripts/env_flags.py`), DHCP addressing (router reserves a fixed IP for the device MAC); captive portal removed (deferred, §10). Board built-in RGB LED held off at boot (§3.3). Settings no longer store Wi-Fi credentials (§5.3).
@@ -87,7 +88,7 @@ Build a self-contained world-clock desk clock displaying IST (fixed reference) a
 - Digits 1–4: IST `HHMM` (fixed reference zone).
 - Digits 5–8: selected world-market `HHMM` (S1–S8, §4.3; default New York).
 - Default 24-hour format with leading zeros.
-- Decimal points may serve as separators **only if their physical positions and TM1638 mapping support it**. Otherwise display plain `HHMMHHMM`.
+- Decimal points serve as the hours/minutes separator: each group renders `HH.MM` (the dot is bit7 of the second digit's segment byte on each side).
 - Physical zone labels should be printed/engraved near the digit groups; the 7-segment hardware cannot reliably spell full zone names. The right-hand label changes with the selected market (shown on the service page and via the D5–D8 binary indicator).
 - Each market's zone follows its own DST rules (e.g. New York EST↔EDT, London GMT↔BST, Sydney AEST↔AEDT); the underlying UTC time remains continuous.
 

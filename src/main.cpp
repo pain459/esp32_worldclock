@@ -58,7 +58,7 @@ static void updateDisplay(std::int64_t nowUtc) {
         // Service self-test: all segments ('8') + all 8 LEDs for ~3 s, so dead
         // digits/LEDs are visible. Overrides the normal frame while active.
         for (int i = 0; i < 8; ++i) {
-            next[2 * i] = 0x7f;      // digit '8': all seven segments
+            next[2 * i] = 0xff;      // all segments + decimal point lit
             next[2 * i + 1] = 0x01;  // LED byte bit0 = lit
         }
         sendFrame(next);
@@ -168,7 +168,7 @@ static String statusJson() {
     j += wc::kMarkets[gMarket].name;
     j += F("\"},\"brightness\":");
     j += String(gSettings.settings().brightness);
-    j += F(",\"fw\":\"world-clock 2.1 (built ");
+    j += F(",\"fw\":\"world-clock 2.2 (built ");
     j += __DATE__;
     j += F(")\"}");
     return j;

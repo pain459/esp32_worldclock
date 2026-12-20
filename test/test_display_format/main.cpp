@@ -47,19 +47,20 @@ void test_hhmm_leading_zeros(void) {
 void test_render_dual_layout(void) {
     std::uint8_t frame[16];
     DisplayRenderer::renderDual(zoneAt(5, 30), zoneAt(23, 5), frame);  // IST 0530, ET 2305
-    // IST on digits 0-3 (even indices 0,2,4,6)
+    // IST on digits 0-3 (even indices 0,2,4,6); decimal dot on the 2nd digit
     TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('0'), frame[0]);
-    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('5'), frame[2]);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('5') | DisplayRenderer::kDotBit, frame[2]);
     TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('3'), frame[4]);
     TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('0'), frame[6]);
-    // ET on digits 4-7 (even indices 8,10,12,14)
+    // Market on digits 4-7 (even indices 8,10,12,14); decimal dot on the 2nd digit
     TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('2'), frame[8]);
-    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('3'), frame[10]);
+    TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('3') | DisplayRenderer::kDotBit, frame[10]);
     TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('0'), frame[12]);
     TEST_ASSERT_EQUAL_UINT8(DisplayRenderer::digitSegment('5'), frame[14]);
-    // No decimal points in v1 dual mode (separator policy: CLK-302)
+    // Dot ONLY on the second digit of each group (HH.MM HH.MM separator)
     for (int i = 0; i < 8; ++i) {
-        TEST_ASSERT_EQUAL_UINT8(0, frame[2 * i] & 0x80);
+        const std::uint8_t expectDot = (i == 1 || i == 5) ? 0x80 : 0x00;
+        TEST_ASSERT_EQUAL_UINT8(expectDot, frame[2 * i] & 0x80);
     }
     // LED bytes cleared by the renderer
     for (int i = 1; i < 16; i += 2) {

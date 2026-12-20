@@ -3,13 +3,14 @@
 World-clock desk clock on an **ESP32-S3-N16R8** with a **TM1638** 8-digit /
 8-key / 8-LED module. IST is fixed on the left; the right-hand digits show one
 of eight major world-market clocks, selected with buttons S1–S8. The
-engineering plan lives in `dual_timezone_clock_plan.md` (v2.1).
+engineering plan lives in `dual_timezone_clock_plan.md` (v2.2).
 
 ## Display & controls
 
 - **Left four digits:** IST (`Asia/Kolkata`), fixed reference zone.
-- **Right four digits:** the selected market clock (24 h). Each button maps to
-  one market, in "follow the sun" order:
+- **Right four digits:** the selected market clock (24 h). Each group renders
+  `HH.MM` — the decimal points separate hours from minutes. Each button maps
+  to one market, in "follow the sun" order:
 
   | Button | Market | Zone |
   |---|---|---|
@@ -116,7 +117,7 @@ test/                 host-side Unity test suites
 
 ## Status
 
-Plan v2.1: world-clock mode implemented and hardware-verified — display,
+Plan v2.2: world-clock mode implemented and hardware-verified — display,
 button market selection with persistence, blinking minute timer, binary
 market LEDs, and the service web page (port 8888) with dashboard, button
 monitor, self-test and controls. Remaining plan items (watchdog, 72-hour
