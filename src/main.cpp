@@ -13,6 +13,7 @@
 #include "ui/ButtonController.h"
 #include "ui/DisplayRenderer.h"
 #include "ui/LedPolicy.h"
+#include "web/ServiceServer.h"
 
 // World-clock increment: IST stays fixed on the left; the right four digits
 // show the world market selected by S1..S8 (persisted to NVS). LEDs:
@@ -37,6 +38,9 @@ static std::int64_t gNextNtpTryUtc = 0;
 static uint32_t gLastStatusMs = 0;
 static uint32_t gLastRenderMs = 0;
 static bool gWifiEnabled = false;
+static wc::ServiceServer gServer;
+static uint32_t gSelfTestUntilMs = 0;  // display self-test window (service page)
+static bool gForceResync = false;      // one-shot NTP resync requested from web
 
 static void sendFrame(std::uint8_t next[16]) {
     // NOTE: use sizeof(gFrame), not sizeof(next) — `next` is an array parameter
@@ -50,6 +54,16 @@ static void sendFrame(std::uint8_t next[16]) {
 
 static void updateDisplay(std::int64_t nowUtc) {
     std::uint8_t next[16];
+    if (static_cast<int32_t>(millis() - gSelfTestUntilMs) < 0) {
+        // Service self-test: all segments ('8') + all 8 LEDs for ~3 s, so dead
+        // digits/LEDs are visible. Overrides the normal frame while active.
+        for (int i = 0; i < 8; ++i) {
+            next[2 * i] = 0x7f;      // digit '8': all seven segments
+            next[2 * i + 1] = 0x01;  // LED byte bit0 = lit
+        }
+        sendFrame(next);
+        return;
+    }
     const std::uint8_t marketNumber = static_cast<std::uint8_t>(gMarket + 1);  // 1-8
     if (gClock.state(nowUtc) == wc::SyncState::kNeverSynced) {
         wc::DisplayRenderer::renderNoTime(next);
@@ -87,6 +101,79 @@ static void printStatus(std::int64_t now) {
     Serial.println();
 }
 
+static String fmtHM(const wc::ZoneTime& z) {
+    char buf[6];
+    snprintf(buf, sizeof(buf), "%02d:%02d", z.hour, z.minute);
+    return String(buf);
+}
+
+static const char* resetReasonName(esp_reset_reason_t r) {
+    switch (r) {
+        case ESP_RST_POWERON: return "poweron";
+        case ESP_RST_EXT: return "external-pin";
+        case ESP_RST_SW: return "software";
+        case ESP_RST_PANIC: return "panic";
+        case ESP_RST_INT_WDT: return "interrupt-watchdog";
+        case ESP_RST_TASK_WDT: return "task-watchdog";
+        case ESP_RST_WDT: return "watchdog";
+        case ESP_RST_BROWNOUT: return "brownout";
+        case ESP_RST_DEEPSLEEP: return "deepsleep";
+        default: return "other";
+    }
+}
+
+// Dashboard snapshot for GET /api/status (service page).
+static String statusJson() {
+    const std::int64_t now = wc::UtcClock::nowUtc();
+    const wc::SyncState sync = gClock.state(now);
+    const std::int64_t age = gClock.syncAgeSec(now);
+    const wc::ZoneTime ist = gIst.toZone(now);
+    const wc::ZoneTime mkt = gMarkets[gMarket]->toZone(now);
+
+    String j = F("{\"uptimeSec\":");
+    j += String(millis() / 1000);
+    j += F(",\"freeHeap\":");
+    j += String(ESP.getFreeHeap());
+    j += F(",\"tempC\":");
+    j += String(temperatureRead(), 1);
+    j += F(",\"resetReason\":\"");
+    j += resetReasonName(esp_reset_reason());
+    j += F("\",\"wifi\":{\"connected\":");
+    j += gWifi.connected() ? "true" : "false";
+    j += F(",\"rssi\":");
+    j += String(gWifi.rssi());
+    j += F(",\"ip\":\"");
+    j += WiFi.localIP().toString();
+    j += F("\",\"mac\":\"");
+    j += WiFi.macAddress();
+    j += F("\"},\"ntp\":{\"synced\":");
+    j += (sync != wc::SyncState::kNeverSynced) ? "true" : "false";
+    j += F(",\"state\":\"");
+    j += (sync == wc::SyncState::kFresh)
+             ? "fresh"
+             : ((sync == wc::SyncState::kStale) ? "stale" : "never");
+    if (age >= 0) {
+        j += F("\",\"ageSec\":");
+        j += String(static_cast<long long>(age));
+    }
+    j += F("},\"clock\":{\"ist\":\"");
+    j += fmtHM(ist);
+    j += F("\",\"marketName\":\"");
+    j += wc::kMarkets[gMarket].name;
+    j += F("\",\"marketTime\":\"");
+    j += fmtHM(mkt);
+    j += F("\"},\"market\":{\"index\":");
+    j += String(gMarket);
+    j += F(",\"name\":\"");
+    j += wc::kMarkets[gMarket].name;
+    j += F("\"},\"brightness\":");
+    j += String(gSettings.settings().brightness);
+    j += F(",\"fw\":\"world-clock 2.1 (built ");
+    j += __DATE__;
+    j += F(")\"}");
+    return j;
+}
+
 void setup() {
     Serial.begin(board::SERIAL_BAUD);
     delay(300);
@@ -120,22 +207,68 @@ void setup() {
         Serial.printf("Connecting to Wi-Fi '%s' (DHCP)\n", WIFI_SSID);
         gWifi.begin(WIFI_SSID, WIFI_PASS);
     }
+
+    // Service/admin web page (plan §11): status dashboard, live button
+    // monitor, display self-test, market/brightness controls, resync, reboot,
+    // factory reset. No auth — LAN-local device only.
+    wc::ServiceServer::Actions actions;
+    actions.startSelfTest = []() {
+        gSelfTestUntilMs = millis() + 3000;
+        Serial.println("svc: display self-test (3 s)");
+    };
+    actions.forceResync = []() {
+        gForceResync = true;
+        Serial.println("svc: NTP resync requested");
+    };
+    actions.factoryReset = []() {
+        gSettings.resetToDefaults();
+        gMarket = gSettings.settings().market;
+        gDisplay.setBrightness(gSettings.settings().brightness);
+        updateDisplay(wc::UtcClock::nowUtc());
+        Serial.println("svc: factory reset (defaults restored)");
+    };
+    actions.setMarket = [](int index) {
+        if (index < 0 || index >= wc::kMarketCount) {
+            return;
+        }
+        gMarket = static_cast<std::uint8_t>(index);
+        gSettings.saveMarket(static_cast<std::uint8_t>(index));
+        Serial.printf("svc: market -> %s\n", wc::kMarkets[index].name);
+        updateDisplay(wc::UtcClock::nowUtc());
+    };
+    actions.setBrightness = [](int level) {
+        if (level < 0 || level > 7) {
+            return;
+        }
+        gSettings.saveBrightness(static_cast<std::uint8_t>(level));
+        gDisplay.setBrightness(static_cast<std::uint8_t>(level));
+    };
+    actions.readKeys = []() { return gDisplay.readKeys(); };
+    actions.statusJson = statusJson;
+    gServer.begin(actions);
+    Serial.println("svc: service web page on port 80 (http://<device-ip>/)");
 }
 
 void loop() {
+    gServer.handleClient();
+
     if (gWifiEnabled) {
         gWifi.poll();
 
         if (gWifi.connected()) {
             const std::int64_t now = wc::UtcClock::nowUtc();
-            if (gClock.syncDue(now) && now >= gNextNtpTryUtc) {
+            // Forced resync (service page) tries immediately, ignoring the
+            // backoff window; a failure falls back to normal backoff.
+            if ((gClock.syncDue(now) && now >= gNextNtpTryUtc) || gForceResync) {
                 if (gNtp.syncOnce(gClock)) {
                     gNtpAttempts = 0;
+                    gForceResync = false;
                     gNextNtpTryUtc = now + app::NTP_RESYNC_INTERVAL_S;
                     Serial.println("ntp: sync OK");
                 } else {
                     const uint32_t delaySec = wc::backoffDelaySec(gNtpAttempts++);
                     gNextNtpTryUtc = now + delaySec;
+                    gForceResync = false;  // one-shot; backoff gates the retry
                     Serial.printf("ntp: sync failed; retry in %u s\n",
                                   static_cast<unsigned>(delaySec));
                 }

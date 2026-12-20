@@ -47,6 +47,26 @@ The device connects via DHCP (reserve a fixed IP for its MAC on the router)
 and syncs time from NTP (`pool.ntp.org`), re-syncing periodically. No captive
 portal, no cloud dependencies.
 
+## Service page
+
+A local web page for servicing and administration, served on **port 80**
+(`http://<device-ip>/`). No authentication by design — the device is
+LAN-local. It provides:
+
+- **Status dashboard** (auto-refreshing): uptime, free heap, chip temperature,
+  reset reason, Wi-Fi state/RSSI/IP/MAC, NTP sync state and age, IST and
+  selected-market times, brightness, firmware build.
+- **Live button monitor**: press S1–S8 and watch the key indicators react
+  (polled every 300 ms) — verifies buttons without disassembly.
+- **Display self-test**: all eight digits (`8`) + all eight LEDs for 3 s.
+- **Market selector / brightness slider**: set the right-hand market and
+  display brightness remotely (persisted, same NVS path as the buttons).
+- **Force NTP resync**, **reboot**, and **factory reset** (wipe settings).
+
+JSON API: `GET /api/status`, `GET /api/keys`; `POST /api/selftest`,
+`POST /api/resync`, `POST /api/reboot`, `POST /api/factory-reset`,
+`POST /api/brightness?level=0-7`, `POST /api/market?index=0-7`.
+
 ## Hardware
 
 | TM1638 pin | ESP32-S3 GPIO |

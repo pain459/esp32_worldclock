@@ -16,12 +16,19 @@ void SettingsStore::load() {
         return;
     }
 
-    settings_.brightness = prefs_.getUChar("bri", app::DEFAULT_BRIGHTNESS);
+    // NOTE: keys are written via putUInt (uint32); reads must use getUInt so
+    // the NVS types match. getUChar/getBool on a uint32 key silently returns
+    // the default (type mismatch), which broke market persistence across
+    // reboots.
+    settings_.brightness = static_cast<uint8_t>(
+        prefs_.getUInt("bri", app::DEFAULT_BRIGHTNESS));
     settings_.istFirst = prefs_.getBool("ord", true);
-    settings_.workStart = prefs_.getUChar("wst", app::WORK_HOUR_START);
-    settings_.workEnd = prefs_.getUChar("wen", app::WORK_HOUR_END);
-    const uint8_t mkt = prefs_.getUChar("mkt", 7);
-    settings_.market = (mkt < 8) ? mkt : 7;  // guard against corrupt NVS
+    settings_.workStart = static_cast<uint8_t>(
+        prefs_.getUInt("wst", app::WORK_HOUR_START));
+    settings_.workEnd = static_cast<uint8_t>(
+        prefs_.getUInt("wen", app::WORK_HOUR_END));
+    const uint32_t mkt = prefs_.getUInt("mkt", 7);
+    settings_.market = (mkt < 8) ? static_cast<uint8_t>(mkt) : 7;  // guard corrupt NVS
     prefs_.end();
 }
 
@@ -36,6 +43,14 @@ void SettingsStore::saveMarket(uint8_t index) {
 void SettingsStore::saveBrightness(uint8_t level) {
     settings_.brightness = level;
     persist("bri", static_cast<uint32_t>(level));
+}
+
+void SettingsStore::resetToDefaults() {
+    settings_ = ClockSettings{};
+    prefs_.begin(kNamespace, /*readonly=*/false);
+    prefs_.clear();  // wipe every key in the namespace
+    prefs_.putUInt("ver", kSchemaVersion);
+    prefs_.end();
 }
 
 void SettingsStore::persist(const char* key, uint32_t value) {

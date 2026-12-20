@@ -30,6 +30,9 @@ public:
     void saveBrightness(uint8_t level);
     void saveMarket(uint8_t index);  // persists selected market (0-7)
 
+    // Wipe NVS and restore in-memory defaults (service page factory reset).
+    void resetToDefaults();
+
 private:
     static constexpr uint32_t kSchemaVersion = 1;
     static constexpr const char* kNamespace = "clockcfg";
