@@ -1,13 +1,14 @@
 # World Clock — Engineering Implementation Plan
 
-**Version:** 2.4  
-**Status:** Core implemented and hardware-verified (world clock, LEDs, buttons, Wi-Fi/NTP); service web page added in v2.1. Remaining: watchdog, 72-hour soak, enclosure (post-v1).  
+**Version:** 2.4.1  
+**Status:** Core implemented and hardware-verified (world clock, LEDs, buttons, Wi-Fi/NTP); service web page added in v2.1. Stability: heap-exhaustion reset from the 72-hour soak fixed in v2.4.1. Remaining: watchdog, enclosure (post-v1); 72-hour soak re-run pending.  
 **Hardware:** ESP32-S3-N16R8 + TM1638 eight-digit, eight-key, eight-LED board  
 **Display:** IST (`Asia/Kolkata`) fixed on the left + one selected world-market clock on the right (default New York `America/New_York`), switched by S1–S8  
 **Power:** Dedicated regulated 5 V input  
 **RTC:** Not included in v1  
 
 ### Changelog
+- **v2.4.1 (2026-12-23):** Fixed the **heap-exhaustion reset** found in the 72-hour soak (device rebooted every ~21 min, wiping the RAM-only stopwatch). Root cause: `TimezoneService::toZone` re-applied the zone's `TZ` via `setenv`/`putenv` on **every render**; this toolchain links **picolibc**, whose `putenv` calls `setenv`, which allocates and leaks the overwritten env entry (~15 B/call). With two zones interleaved at 5 Hz this drained ~210 B/s until `ESP_ERR_NO_MEM` → `abort()`. Fix: fixed-offset zones (no DST rule) now convert **arithmetically** via `gmtime_r(epoch + offset)` — no env, no allocation, thread-safe; DST zones keep the libc TZ mechanism but `setenv` fires **only when the active zone changes** (mutex-guarded `getenv` check; `tzset` does not allocate). Measured **0 B/s** post-fix (was 210–227 B/s). Also added a **heap guard** (deliberate `ESP.restart()` below `app::HEAP_GUARD_BYTES` = 48 KB instead of an assert-panic) and permanent `heap=` telemetry in the serial status line.
 - **v2.4 (2026-12-20):** Service page gained **module 2 controls** mirroring
   physical keys S1–S6 (stopwatch, countdown/pomodoro arming with preset
   dropdowns, cycle preset, start/pause, cancel-to-date via `POST /api/m2`),

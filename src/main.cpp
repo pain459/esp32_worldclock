@@ -302,6 +302,7 @@ static void printStatus(std::int64_t now) {
                       WiFi.localIP().toString().c_str());
     }
     Serial.printf(" sync=%s market=%s", syncName, wc::kMarkets[gMarket].name);
+    Serial.printf(" heap=%u", static_cast<unsigned>(ESP.getFreeHeap()));
     const std::int64_t age = gClock.syncAgeSec(now);
     if (age >= 0) {
         Serial.printf(" age=%llds", static_cast<long long>(age));
@@ -405,7 +406,7 @@ static String statusJson() {
             break;
     }
     j += F("\"}");  // close phase value + m2 object
-    j += F(",\"fw\":\"world-clock 2.4 (built ");
+    j += F(",\"fw\":\"world-clock 2.4.1 (built ");
     j += __DATE__;
     j += F(")\"}");
     return j;
@@ -586,6 +587,17 @@ void loop() {
     if (ms - gLastStatusMs >= 10000) {
         gLastStatusMs = ms;
         printStatus(wc::UtcClock::nowUtc());
+        // Heap guard: any leak can drain the heap until some allocation
+        // asserts and aborts. Reboot deliberately at a safe margin instead —
+        // the clock re-syncs NTP within ~15 s of boot. (The 2026-12 soak-test
+        // leak was TimezoneService's per-call setenv; fixed, see Fix note.)
+        const std::uint32_t heap = ESP.getFreeHeap();
+        if (heap < app::HEAP_GUARD_BYTES) {
+            Serial.printf("heap guard: free heap %u < %u bytes; restarting\n",
+                          static_cast<unsigned>(heap),
+                          static_cast<unsigned>(app::HEAP_GUARD_BYTES));
+            ESP.restart();
+        }
     }
     delay(20);  // button-scan cadence per plan §5.2
 }

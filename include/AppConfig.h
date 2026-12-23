@@ -31,6 +31,10 @@ constexpr uint32_t DISPLAY_REFRESH_MS = 200;  // 100-250 ms band
 constexpr uint32_t TEMP_VIEW_TIMEOUT_MS = 5000;
 constexpr uint32_t SETTINGS_TIMEOUT_MS = 30000;
 
+// Heap guard threshold: reboot deliberately below this free-heap margin so a
+// leaking WiFi stack can never drive the system into an assert-panic reset.
+constexpr uint32_t HEAP_GUARD_BYTES = 48 * 1024;
+
 // Time policy (plan §5.1, §4.4)
 constexpr uint32_t NTP_RESYNC_INTERVAL_S = 6 * 3600;   // 6 h target
 constexpr uint32_t SYNC_STALE_AGE_S = 24 * 3600;       // D8 blink threshold

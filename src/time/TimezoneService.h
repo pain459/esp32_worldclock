@@ -21,8 +21,12 @@ struct ZoneTime {
 // (plan §5.1). Pure logic: no hardware or RTOS dependency, so it is
 // host-testable (env:native) and identical on target.
 //
-// Note: conversion applies the zone's TZ via setenv/tzset on each call,
-// so instances must not be used concurrently from multiple tasks.
+// Fixed-offset zones (no DST rule, e.g. "IST-5:30") convert arithmetically
+// via gmtime_r and never touch the process TZ environment — stateless, safe
+// to call concurrently. Zones with DST rules use the libc TZ mechanism; the
+// TZ env is only rewritten when the active zone changes (see .cpp for the
+// setenv-leak rationale), guarded by a mutex, so concurrent use across the
+// render loop and the web-server task is safe.
 class TimezoneService {
 public:
     explicit TimezoneService(std::string posixTz);
@@ -34,6 +38,8 @@ public:
 
 private:
     std::string posixTz_;
+    bool useFixedOffset_ = false;  // true: arithmetic path (no TZ env)
+    long fixedOffsetSecs_ = 0;     // UTC offset, east-positive (fixed path)
 };
 
 }  // namespace wc
